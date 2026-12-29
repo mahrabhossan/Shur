@@ -208,4 +208,28 @@
     <string name="test_row_predicted">Predicted: %1$s</string>
     <string name="test_row_meta">%1$s · %2$ds clip · %3$d ms · %4$d hits</string>
     <string name="test_delete_trial_desc">Delete trial</string>
+
+    <!-- Online (YouTube Audio Streaming) -->
+    <string name="nav_online">Online</string>
+    <string name="online_title">Online</string>
+    <string name="online_subtitle">Search &amp; stream audio from YouTube · No downloads</string>
+    <string name="online_wifi_only_title">Wi-Fi only</string>
+    <string name="online_wifi_only_subtitle">Prevent search and streaming on mobile data</string>
+    <string name="online_search_hint">Search songs or artists</string>
+    <string name="online_search_desc">Search YouTube</string>
+    <string name="online_clear_search_desc">Clear search</string>
+    <string name="online_dismiss_error_desc">Dismiss error</string>
+    <string name="online_searching">Searching YouTube…</string>
+    <string name="online_empty_title">Stream online audio</string>
+    <string name="online_empty_body">Search YouTube to play audio through Shur with queue and background playback. Nothing is downloaded.</string>
+    <string name="online_no_results_title">No results found</string>
+    <string name="online_no_results_body">Try a different song title or artist name.</string>
+    <string name="online_results_header">Results (%1$d)</string>
+    <string name="online_queue_title">Online queue</string>
+    <string name="online_queue_count">%1$d tracks queued</string>
+    <string name="online_play_queue">Play queue</string>
+    <string name="online_clear_queue">Clear</string>
+    <string name="online_add_to_queue_desc">Add to online queue</string>
+    <string name="online_remove_from_queue_desc">Remove from online queue</string>
+    <string name="online_added_queue_snackbar">Added to online queue</string>
 </resources>

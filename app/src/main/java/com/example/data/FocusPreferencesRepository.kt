@@ -3,6 +3,7 @@ package com.example.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -27,7 +28,8 @@ data class SavedFocusPreferences(
     val customBreakMinutes: Int = 5,
     val breakAudioMode: BreakAudioMode = BreakAudioMode.PAUSE,
     val playlistKey: String = FocusTimerState.PLAYLIST_KEY_CALM_QUEUE,
-    val dailyFocusSeconds: Map<String, Int> = emptyMap()
+    val dailyFocusSeconds: Map<String, Int> = emptyMap(),
+    val onlineWifiOnly: Boolean = false
 )
 
 class FocusPreferencesRepository(private val context: Context) {
@@ -39,6 +41,7 @@ class FocusPreferencesRepository(private val context: Context) {
         val BREAK_AUDIO_MODE = stringPreferencesKey("break_audio_mode")
         val FOCUS_PLAYLIST_KEY = stringPreferencesKey("focus_playlist_key")
         val DAILY_FOCUS_HISTORY = stringPreferencesKey("daily_focus_history")
+        val ONLINE_WIFI_ONLY = booleanPreferencesKey("online_wifi_only")
     }
 
     val preferences: Flow<SavedFocusPreferences> = context.shurFocusDataStore.data.map { prefs ->
@@ -55,7 +58,8 @@ class FocusPreferencesRepository(private val context: Context) {
             playlistKey = prefs[Keys.FOCUS_PLAYLIST_KEY] ?: FocusTimerState.PLAYLIST_KEY_CALM_QUEUE,
             dailyFocusSeconds = FocusTimerEngine.decodeDailyHistory(
                 prefs[Keys.DAILY_FOCUS_HISTORY].orEmpty()
-            )
+            ),
+            onlineWifiOnly = prefs[Keys.ONLINE_WIFI_ONLY] ?: false
         )
     }
 
@@ -78,6 +82,12 @@ class FocusPreferencesRepository(private val context: Context) {
     suspend fun saveDailyFocusHistory(history: Map<String, Int>) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.DAILY_FOCUS_HISTORY] = FocusTimerEngine.encodeDailyHistory(history)
+        }
+    }
+
+    suspend fun saveOnlineWifiOnly(wifiOnly: Boolean) {
+        context.shurFocusDataStore.edit { prefs ->
+            prefs[Keys.ONLINE_WIFI_ONLY] = wifiOnly
         }
     }
 

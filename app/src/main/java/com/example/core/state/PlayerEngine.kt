@@ -27,16 +27,21 @@ data class PlaybackState(
     val shuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val calmQueueIds: List<String> = emptyList(),
-    val queueIds: List<String> = emptyList()
+    val queueIds: List<String> = emptyList(),
+    val onlineTracksById: Map<String, Track> = emptyMap()
 ) {
     val currentTrack: Track?
-        get() = currentTrackId?.let { id -> library.firstOrNull { it.id == id } }
+        get() = currentTrackId?.let { id ->
+            library.firstOrNull { it.id == id } ?: onlineTracksById[id]
+        }
 
     val activeDurationSeconds: Int
         get() = if (durationSeconds > 0) durationSeconds else currentTrack?.durationSeconds ?: 0
 
     val calmQueueTracks: List<Track>
-        get() = calmQueueIds.mapNotNull { id -> library.firstOrNull { it.id == id } }
+        get() = calmQueueIds.mapNotNull { id ->
+            library.firstOrNull { it.id == id } ?: onlineTracksById[id]
+        }
 
     val calmQueueTotalSeconds: Int
         get() = calmQueueTracks.sumOf { it.durationSeconds }

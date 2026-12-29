@@ -63,6 +63,7 @@ import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.IdentifyScreen
 import com.example.ui.screens.LibraryScreen
 import com.example.ui.screens.NowPlayingScreen
+import com.example.ui.screens.OnlineScreen
 import com.example.ui.screens.RecognitionTestScreen
 import com.example.ui.screens.ThemesScreen
 import com.example.ui.theme.ShurDesign
@@ -89,6 +90,7 @@ fun ShurApp(
     val analysisProgress by viewModel.analysisProgress.collectAsStateWithLifecycle()
     val recognitionTrials by viewModel.recognitionTrials.collectAsStateWithLifecycle()
     val testRunState by viewModel.testRunState.collectAsStateWithLifecycle()
+    val onlineState by viewModel.onlineState.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -216,7 +218,9 @@ fun ShurApp(
                                 .fillMaxWidth()
                                 .background(colors.surface)
                         ) {
-                            if (currentRoute == ShurDestination.LIBRARY.route && currentTrack != null) {
+                            val showMini = (currentRoute == ShurDestination.LIBRARY.route ||
+                                currentRoute == ShurDestination.ONLINE.route) && currentTrack != null
+                            if (showMini && currentTrack != null) {
                                 ShurMiniPlayer(
                                     track = currentTrack,
                                     isPlaying = playbackState.isPlaying,
@@ -230,7 +234,10 @@ fun ShurApp(
                                 onNavigate = navigateToTab
                             )
                         }
-                    } else if (!isFullScreenRoute && currentRoute == ShurDestination.LIBRARY.route && currentTrack != null) {
+                    } else if (!isFullScreenRoute &&
+                        (currentRoute == ShurDestination.LIBRARY.route || currentRoute == ShurDestination.ONLINE.route) &&
+                        currentTrack != null
+                    ) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
@@ -296,6 +303,37 @@ fun ShurApp(
                                 },
                                 onOpenSettings = openAppSettings,
                                 onRescan = viewModel::scanLibrary,
+                                modifier = Modifier.widthIn(max = 640.dp)
+                            )
+                        }
+                    }
+
+                    composable(ShurDestination.ONLINE.route) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.statusBars),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            OnlineScreen(
+                                state = onlineState,
+                                currentTrackId = playbackState.currentTrackId,
+                                onQueryChange = viewModel::updateOnlineQuery,
+                                onSearch = viewModel::searchOnlineSongs,
+                                onToggleWifiOnly = viewModel::toggleOnlineWifiOnly,
+                                onPlayTrack = { track ->
+                                    if (track.id == playbackState.currentTrackId) {
+                                        openNowPlaying()
+                                    } else {
+                                        viewModel.playOnlineTrack(track)
+                                    }
+                                },
+                                onToggleQueue = viewModel::toggleOnlineQueue,
+                                onPlayQueue = {
+                                    viewModel.playOnlineQueue()
+                                },
+                                onClearQueue = viewModel::clearOnlineQueue,
+                                onDismissError = viewModel::dismissOnlineError,
                                 modifier = Modifier.widthIn(max = 640.dp)
                             )
                         }

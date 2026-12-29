@@ -2,8 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Used only for Gemini theme generation via Firebase AI Logic -->
+    <!-- Used for Gemini theme generation and optional Online YouTube audio streaming -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Local offline audio library access (scoped by API level) -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />

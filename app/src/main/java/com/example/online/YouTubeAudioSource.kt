@@ -1,0 +1,407 @@
+package com.example.online
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.util.Log
+import com.example.core.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.NewPipe
+import org.schabi.newpipe.extractor.ServiceList
+import org.schabi.newpipe.extractor.downloader.Downloader
+import org.schabi.newpipe.extractor.downloader.Request
+import org.schabi.newpipe.extractor.downloader.Response
+import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
+import org.schabi.newpipe.extractor.exceptions.ExtractionException
+import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
+import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.StreamInfoItem
+import org.schabi.newpipe.extractor.stream.StreamType
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.GZIPInputStream
+
+/**
+ * Single-file YouTube audio integration powered by TeamNewPipe NewPipeExtractor.
+ * Kept in one file so updating extractor versions or workarounds stays simple.
+ *
+ * Simple end-to-end flow (streaming only, NO downloads):
+ * 1. Check internet and the user's "Wi-Fi only" switch before any network call.
+ * 2. Initialize NewPipeExtractor once with a lightweight HttpURLConnection Downloader.
+ * 3. Search YouTube via SearchExtractor -> convert video items into Shur's Track model.
+ * 4. When the user taps a song, fetch its audio-only stream URL via StreamExtractor.
+ * 5. Cache only the temporary stream URL in memory (never audio bytes on disk) and pass
+ *    that HTTPS URL to the existing Media3 ExoPlayer service for queue & background play.
+ * 6. Catch all network/extraction errors and return friendly messages instead of crashing.
+ */
+object YouTubeAudioSource {
+
+    private const val TAG = "YouTubeAudioSource"
+    const val ID_PREFIX = "yt:"
+
+    // Temporary in-memory cache of resolved stream URLs (expires quickly, never saved to disk).
+    private const val STREAM_CACHE_TTL_MS = 40L * 60L * 1000L
+
+    private data class CachedStream(
+        val resolved: ResolvedAudioStream,
+        val expiresAtMs: Long
+    )
+
+    data class ResolvedAudioStream(
+        val track: Track,
+        val streamUrl: String,
+        val mimeType: String?
+    )
+
+    sealed class Outcome<out T> {
+        data class Success<T>(val value: T) : Outcome<T>()
+        data class Failure(val message: String) : Outcome<Nothing>()
+    }
+
+    sealed class NetworkCheck {
+        data object Allowed : NetworkCheck()
+        data class Blocked(val message: String) : NetworkCheck()
+    }
+
+    @Volatile
+    private var initialized = false
+    private val initLock = Any()
+    private val streamCache = ConcurrentHashMap<String, CachedStream>()
+
+    /** Returns true when a Track represents an online YouTube item rather than a local file. */
+    fun isYouTubeTrack(trackId: String?): Boolean =
+        trackId != null && trackId.startsWith(ID_PREFIX)
+
+    /**
+     * Step 1: Checks whether the app is allowed to use the network right now.
+     * Respects the user's "Wi-Fi only" toggle before searching or streaming audio.
+     */
+    fun checkNetwork(context: Context, wifiOnly: Boolean): NetworkCheck {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+            ?: return NetworkCheck.Blocked("Network status unavailable on this device.")
+
+        val activeNetwork = cm.activeNetwork
+            ?: return NetworkCheck.Blocked("No internet connection. Connect and try again.")
+        val caps = cm.getNetworkCapabilities(activeNetwork)
+            ?: return NetworkCheck.Blocked("No internet connection. Connect and try again.")
+
+        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        if (!hasInternet) {
+            return NetworkCheck.Blocked("No internet connection. Connect and try again.")
+        }
+
+        val onWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+        if (wifiOnly && !onWifi) {
+            return NetworkCheck.Blocked("Wi-Fi only is on. Connect to Wi-Fi or turn the switch off.")
+        }
+
+        return NetworkCheck.Allowed
+    }
+
+    /**
+     * Step 2: Initializes NewPipeExtractor once using our built-in HttpURLConnection Downloader.
+     * Thread-safe and safe to call repeatedly.
+     */
+    private fun ensureInitialized() {
+        if (initialized) return
+        synchronized(initLock) {
+            if (!initialized) {
+                NewPipe.init(SimpleHttpDownloader())
+                initialized = true
+            }
+        }
+    }
+
+    /**
+     * Step 3: Searches YouTube videos matching [query] and maps playable results to Track.
+     * Results keep their watch URL in contentUri until the user actually plays a track.
+     */
+    suspend fun searchSongs(
+        context: Context,
+        query: String,
+        wifiOnly: Boolean
+    ): Outcome<List<Track>> = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) {
+            return@withContext Outcome.Success(emptyList())
+        }
+
+        when (val check = checkNetwork(context, wifiOnly)) {
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            NetworkCheck.Allowed -> Unit
+        }
+
+        try {
+            ensureInitialized()
+
+            // Ask NewPipeExtractor for YouTube video search results only.
+            val extractor = ServiceList.YouTube.getSearchExtractor(
+                cleanQuery,
+                listOf(YoutubeSearchQueryHandlerFactory.VIDEOS),
+                ""
+            )
+            extractor.fetchPage()
+
+            val tracks = extractor.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .filter { item ->
+                    item.url.isNotBlank() &&
+                        item.streamType != StreamType.LIVE_STREAM &&
+                        item.streamType != StreamType.AUDIO_LIVE_STREAM &&
+                        item.duration > 0L
+                }
+                .map { item -> item.toOnlineTrack() }
+
+            Outcome.Success(tracks)
+        } catch (e: Exception) {
+            Log.e(TAG, "YouTube search failed for query='$cleanQuery'", e)
+            Outcome.Failure(friendlyErrorMessage(e))
+        }
+    }
+
+    /**
+     * Step 4: Extracts a direct audio-only HTTPS stream URL for a YouTube track.
+     * Never writes audio data to disk — only returns the URL for ExoPlayer streaming.
+     */
+    suspend fun resolveAudioStream(
+        context: Context,
+        track: Track,
+        wifiOnly: Boolean,
+        forceRefresh: Boolean = false
+    ): Outcome<ResolvedAudioStream> = withContext(Dispatchers.IO) {
+        when (val check = checkNetwork(context, wifiOnly)) {
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            NetworkCheck.Allowed -> Unit
+        }
+
+        // Reuse a fresh in-memory URL so skipping back/forth is snappy (never stored on disk).
+        val now = System.currentTimeMillis()
+        if (!forceRefresh) {
+            val cached = streamCache[track.id]
+            if (cached != null && cached.expiresAtMs > now) {
+                return@withContext Outcome.Success(cached.resolved)
+            }
+        }
+
+        val watchUrl = track.contentUri
+        if (!watchUrl.startsWith("http")) {
+            return@withContext Outcome.Failure("Invalid YouTube track link.")
+        }
+
+        try {
+            ensureInitialized()
+
+            val extractor = ServiceList.YouTube.getStreamExtractor(watchUrl)
+            extractor.fetchPage()
+
+            // Pick the best audio-only stream (no video track downloaded or streamed).
+            val bestAudio = pickBestAudioStream(extractor.audioStreams)
+                ?: return@withContext Outcome.Failure("No playable audio-only stream found for this song.")
+
+            val durationSec = extractor.length.toInt().coerceAtLeast(track.durationSeconds)
+            val updatedTrack = track.copy(
+                title = extractor.name.orEmpty().ifBlank { track.title },
+                artist = extractor.uploaderName.orEmpty().ifBlank { track.artist },
+                durationSeconds = durationSec,
+                albumArtUri = track.albumArtUri ?: pickBestThumbnail(extractor.thumbnails),
+                formatMinimal = bestAudio.format?.suffix?.uppercase() ?: "STREAM",
+                formatRetro = bestAudio.format?.suffix?.uppercase() ?: "STREAM",
+                mimeType = bestAudio.format?.mimeType.orEmpty()
+            )
+
+            val resolved = ResolvedAudioStream(
+                track = updatedTrack,
+                streamUrl = bestAudio.content,
+                mimeType = bestAudio.format?.mimeType?.takeIf { it.startsWith("audio/") }
+            )
+
+            streamCache[track.id] = CachedStream(
+                resolved = resolved,
+                expiresAtMs = now + STREAM_CACHE_TTL_MS
+            )
+            Outcome.Success(resolved)
+        } catch (e: Exception) {
+            Log.e(TAG, "Audio stream extraction failed for ${track.id}", e)
+            Outcome.Failure(friendlyErrorMessage(e))
+        }
+    }
+
+    /** Clears cached stream URLs if a stream expired or the user wants a fresh fetch. */
+    fun invalidateStreamCache(trackId: String? = null) {
+        if (trackId == null) {
+            streamCache.clear()
+        } else {
+            streamCache.remove(trackId)
+        }
+    }
+
+    /**
+     * Picks a reliable audio-only stream for Media3 ExoPlayer:
+     * prefers M4A/MP4 (universally supported hardware decoder) at good bitrate,
+     * falling back to Opus/WebM or any valid HTTPS audio stream.
+     */
+    private fun pickBestAudioStream(streams: List<AudioStream>): AudioStream? {
+        val usable = streams.filter { it.isUrl && it.content.startsWith("https://") }
+        if (usable.isEmpty()) return null
+
+        val m4aPreferred = usable.filter {
+            val mime = it.format?.mimeType.orEmpty().lowercase()
+            val suffix = it.format?.suffix.orEmpty().lowercase()
+            "mp4" in mime || suffix == "m4a"
+        }
+        val pool = if (m4aPreferred.isNotEmpty()) m4aPreferred else usable
+        return pool.maxByOrNull { it.averageBitrate }
+    }
+
+    private fun StreamInfoItem.toOnlineTrack(): Track {
+        val videoId = extractVideoId(url) ?: url.hashCode().toString()
+        val cleanArtist = uploaderName.orEmpty().ifBlank { "YouTube" }
+        val cleanTitle = name.orEmpty().ifBlank { "Untitled track" }
+        return Track(
+            id = "$ID_PREFIX$videoId",
+            title = cleanTitle,
+            artist = cleanArtist,
+            album = "YouTube",
+            year = 0,
+            formatMinimal = "STREAM",
+            formatRetro = "STREAM",
+            durationSeconds = duration.toInt().coerceAtLeast(1),
+            folder = "YouTube",
+            artworkKey = "",
+            contentUri = url,
+            albumArtUri = pickBestThumbnail(thumbnails),
+            mimeType = "audio/mp4",
+            sizeBytes = 0L,
+            isCalm = false
+        )
+    }
+
+    private fun pickBestThumbnail(images: List<org.schabi.newpipe.extractor.Image>?): String? {
+        if (images.isNullOrEmpty()) return null
+        return images
+            .filter { it.url.startsWith("http") }
+            .maxByOrNull { it.width * it.height }
+            ?.url
+    }
+
+    private fun extractVideoId(url: String): String? {
+        return try {
+            val uri = Uri.parse(url)
+            uri.getQueryParameter("v")
+                ?: uri.lastPathSegment?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Step 5: Converts technical exceptions into short, plain-language error messages.
+     */
+    private fun friendlyErrorMessage(error: Throwable): String = when (error) {
+        is ReCaptchaException -> "YouTube temporarily rate-limited requests. Try again shortly."
+        is UnknownHostException -> "No internet connection. Check Wi-Fi or mobile data."
+        is SocketTimeoutException -> "YouTube took too long to respond. Try again."
+        is ContentNotAvailableException -> "This song is unavailable, private, or region-locked."
+        is ExtractionException -> "Could not read YouTube data right now. Update NewPipeExtractor if this persists."
+        is IOException -> "Network error while contacting YouTube. Please try again."
+        else -> error.localizedMessage?.takeIf { it.isNotBlank() }
+            ?: "Could not load song from YouTube."
+    }
+
+    /**
+     * Minimal Downloader required by NewPipeExtractor, built with Android's standard
+     * HttpURLConnection so no extra HTTP client dependency is needed.
+     */
+    private class SimpleHttpDownloader : Downloader() {
+        private val userAgent =
+            "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
+        private val maxRedirects = 5
+
+        override fun execute(request: Request): Response {
+            var currentUrl = request.url()
+            var method = request.httpMethod()
+            val bodyBytes = request.dataToSend()
+            var redirects = 0
+
+            while (true) {
+                val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    requestMethod = method
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("User-Agent", userAgent)
+                    setRequestProperty("Accept-Encoding", "gzip")
+
+                    for ((name, values) in request.headers()) {
+                        if (values.isNotEmpty()) {
+                            // Preserve exact header list passed by NewPipeExtractor (e.g. cookies/consent).
+                            setRequestProperty(name, values.joinToString("; "))
+                        }
+                    }
+
+                    if (bodyBytes != null && bodyBytes.isNotEmpty()) {
+                        doOutput = true
+                        setFixedLengthStreamingMode(bodyBytes.size)
+                        outputStream.use { out -> out.write(bodyBytes) }
+                    }
+                }
+
+                try {
+                    val code = connection.responseCode
+
+                    // Follow redirects manually so we know the final URL for Response.latestUrl.
+                    if (code in setOf(301, 302, 303, 307, 308) && redirects < maxRedirects) {
+                        val location = connection.getHeaderField("Location")
+                        if (!location.isNullOrBlank()) {
+                            currentUrl = URL(URL(currentUrl), location).toString()
+                            if (code == 303 && method == "POST") {
+                                method = "GET"
+                            }
+                            redirects++
+                            continue
+                        }
+                    }
+
+                    if (code == 429) {
+                        throw ReCaptchaException("reCaptcha Challenge requested", currentUrl)
+                    }
+
+                    val message = connection.responseMessage.orEmpty()
+                    val responseHeaders = connection.headerFields
+                        .filterKeys { it != null }
+                        .mapKeys { it.key!! }
+
+                    val rawStream = if (code >= 400) connection.errorStream else connection.inputStream
+                    val responseBody = if (rawStream != null) {
+                        val isGzip = connection.contentEncoding.equals("gzip", ignoreCase = true)
+                        val decoded = if (isGzip) GZIPInputStream(rawStream) else rawStream
+                        decoded.use { stream ->
+                            val out = ByteArrayOutputStream()
+                            val buffer = ByteArray(8 * 1024)
+                            while (true) {
+                                val read = stream.read(buffer)
+                                if (read <= 0) break
+                                out.write(buffer, 0, read)
+                            }
+                            out.toString(Charsets.UTF_8.name())
+                        }
+                    } else {
+                        ""
+                    }
+
+                    return Response(code, message, responseHeaders, responseBody, currentUrl)
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+    }
+}
