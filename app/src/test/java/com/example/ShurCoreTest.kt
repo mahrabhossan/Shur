@@ -1,0 +1,422 @@
+package com.example
+
+import com.example.core.model.CustomThemeJsonEngine
+import com.example.core.model.CustomThemeValidationResult
+import com.example.core.model.ShurFontRole
+import com.example.core.model.ShurPresets
+import com.example.core.model.ShurThemeId
+import com.example.core.model.Track
+import com.example.core.state.AudioFingerprintEngine
+import com.example.core.state.AudioMoodEngine
+import com.example.core.state.BreakAudioMode
+import com.example.core.state.FocusTimerEngine
+import com.example.core.state.FocusTimerEvent
+import com.example.core.state.FocusTimerState
+import com.example.core.state.LibraryFilter
+import com.example.core.state.NoiseLevel
+import com.example.core.state.PlaybackState
+import com.example.core.state.PlayerEngine
+import com.example.core.state.RecognitionTestEngine
+import com.example.core.state.RecognitionTrial
+import com.example.core.state.RepeatMode
+import com.example.core.state.TimeFormatter
+import com.example.core.state.TimerPhase
+import com.example.core.state.TimerPreset
+import com.example.core.state.TrackAudioFeatures
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class ShurCoreTest {
+
+    private val testTracks = listOf(
+        Track(
+            id = "1",
+            title = "Midnight Rain",
+            artist = "Kiasmos",
+            album = "Blurred",
+            year = 2023,
+            formatMinimal = "FLAC",
+            formatRetro = "FLAC",
+            durationSeconds = 258,
+            folder = "Ambient",
+            contentUri = "content://media/external/audio/media/1"
+        ),
+        Track(
+            id = "2",
+            title = "Quiet Concrete",
+            artist = "Nils Frahm",
+            album = "All Melody",
+            year = 2018,
+            formatMinimal = "MP3",
+            formatRetro = "MP3",
+            durationSeconds = 312,
+            folder = "Piano",
+            contentUri = "content://media/external/audio/media/2"
+        ),
+        Track(
+            id = "3",
+            title = "Dawn Horizon",
+            artist = "Tycho",
+            album = "Awake",
+            year = 2014,
+            formatMinimal = "M4A",
+            formatRetro = "M4A",
+            durationSeconds = 204,
+            folder = "Ambient",
+            contentUri = "content://media/external/audio/media/3"
+        )
+    )
+
+    @Test
+    fun autoThemeResolvesMinimalByDayAndPosterAtNight() {
+        val day = ShurPresets.resolveEffectiveTheme(ShurThemeId.AUTO, hourOfDay = 10, customTheme = null)
+        val night = ShurPresets.resolveEffectiveTheme(ShurThemeId.AUTO, hourOfDay = 22, customTheme = null)
+        val earlyMorning = ShurPresets.resolveEffectiveTheme(ShurThemeId.AUTO, hourOfDay = 5, customTheme = null)
+
+        assertEquals(ShurThemeId.MINIMAL, day.id)
+        assertEquals(ShurThemeId.POSTER, night.id)
+        assertEquals(ShurThemeId.POSTER, earlyMorning.id)
+    }
+
+    @Test
+    fun customThemeParserBuildsDarkSlateAndRetroModes() {
+        val slate = ShurPresets.parseCustomThemePrompt("Chalkboard slate with warm cream text")
+        assertTrue(slate.flags.isDark)
+
+        val walnut = ShurPresets.parseCustomThemePrompt("70s walnut turntable with cream label")
+        assertTrue(walnut.flags.isRetro)
+        assertTrue(walnut.flags.vinylArtwork)
+    }
+
+    @Test
+    fun playerEngineControlsPlaybackQueueShuffleAndRepeat() {
+        val initial = PlaybackState(library = testTracks, currentTrackId = "1", isPlaying = false)
+        val playing = PlayerEngine.togglePlayPause(initial)
+        assertTrue(playing.isPlaying)
+
+        val next = PlayerEngine.next(playing)
+        assertEquals("2", next.currentTrackId)
+        assertEquals(0, next.positionSeconds)
+
+        val prev = PlayerEngine.previous(next)
+        assertEquals("1", prev.currentTrackId)
+
+        val shuffled = PlayerEngine.shuffleAndPlay(prev, random = Random(42))
+        assertTrue(shuffled.shuffleEnabled)
+        assertTrue(shuffled.isPlaying)
+
+        val repeatAll = PlayerEngine.cycleRepeat(shuffled)
+        assertEquals(RepeatMode.ALL, repeatAll.repeatMode)
+        val repeatOne = PlayerEngine.cycleRepeat(repeatAll)
+        assertEquals(RepeatMode.ONE, repeatOne.repeatMode)
+        val repeatOff = PlayerEngine.cycleRepeat(repeatOne)
+        assertEquals(RepeatMode.OFF, repeatOff.repeatMode)
+
+        val added = PlayerEngine.addToCalmQueue(repeatOff, "2")
+        assertTrue(added.isInCalmQueue("2"))
+        val removed = PlayerEngine.toggleCalmQueue(added, "2")
+        assertFalse(removed.isInCalmQueue("2"))
+    }
+
+    @Test
+    fun playerEngineHandlesEmptyLibrarySafely() {
+        val empty = PlaybackState(library = emptyList())
+        assertNull(empty.currentTrack)
+        assertFalse(PlayerEngine.togglePlayPause(empty).isPlaying)
+        assertNull(PlayerEngine.next(empty).currentTrackId)
+        assertNull(PlayerEngine.previous(empty).currentTrackId)
+        assertNull(PlayerEngine.shuffleAndPlay(empty).currentTrackId)
+        assertEquals(0f, empty.progressFraction)
+    }
+
+    @Test
+    fun focusTimerEngineTicksTransitionsAndLogsDailySeconds() {
+        val start = FocusTimerState(
+            selectedPreset = TimerPreset.FOCUS_25_5,
+            remainingSeconds = 2,
+            isRunning = true,
+            breakAudioMode = BreakAudioMode.FADE
+        )
+        val tick1 = FocusTimerEngine.tickOneSecondWithEvent(start, dateKey = "2026-12-29")
+        assertEquals(1, tick1.state.remainingSeconds)
+        assertEquals(1, tick1.state.todayFocusSeconds)
+
+        val tick2 = FocusTimerEngine.tickOneSecondWithEvent(tick1.state, dateKey = "2026-12-29")
+        assertEquals(FocusTimerEvent.ENTERED_BREAK, tick2.event)
+        assertEquals(TimerPhase.BREAK, tick2.state.phase)
+        assertEquals(5 * 60, tick2.state.remainingSeconds)
+        assertEquals(2, tick2.state.todayFocusSeconds)
+        assertTrue(tick2.shouldPersistFocusSeconds)
+
+        val custom = FocusTimerEngine.updateCustomFocusMinutes(
+            FocusTimerEngine.updateCustomBreakMinutes(tick2.state, 8),
+            40
+        )
+        val resetCustom = FocusTimerEngine.selectPreset(custom, TimerPreset.CUSTOM)
+        assertEquals(40 * 60, resetCustom.remainingSeconds)
+        assertEquals(8, resetCustom.activeBreakMinutes)
+
+        val encoded = FocusTimerEngine.encodeDailyHistory(mapOf("2026-12-29" to 1500, "2026-12-28" to 900))
+        val decoded = FocusTimerEngine.decodeDailyHistory(encoded)
+        assertEquals(1500, decoded["2026-12-29"])
+        assertEquals(900, decoded["2026-12-28"])
+    }
+
+    @Test
+    fun focusPlaylistResolutionSupportsCalmQueueAllAlbumAndFolder() {
+        val calm = FocusTimerEngine.resolvePlaylistTracks(
+            library = testTracks,
+            calmQueueIds = listOf("2", "3"),
+            playlistKey = FocusTimerState.PLAYLIST_KEY_CALM_QUEUE
+        )
+        assertEquals(listOf("2", "3"), calm.map { it.id })
+
+        val folder = FocusTimerEngine.resolvePlaylistTracks(
+            library = testTracks,
+            calmQueueIds = emptyList(),
+            playlistKey = "${FocusTimerState.PLAYLIST_PREFIX_FOLDER}Ambient"
+        )
+        assertEquals(listOf("1", "3"), folder.map { it.id })
+
+        val album = FocusTimerEngine.resolvePlaylistTracks(
+            library = testTracks,
+            calmQueueIds = emptyList(),
+            playlistKey = "${FocusTimerState.PLAYLIST_PREFIX_ALBUM}All Melody"
+        )
+        assertEquals(listOf("2"), album.map { it.id })
+    }
+
+    @Test
+    fun libraryFilterAndDurationFormatting() {
+        val matches = LibraryFilter.filterTracks(testTracks, "kiasmos")
+        assertEquals(1, matches.size)
+        assertEquals("Midnight Rain", matches.first().title)
+
+        val albums = LibraryFilter.groupAlbums(testTracks, "")
+        assertEquals(3, albums.size)
+
+        val folders = LibraryFilter.groupFolders(testTracks, "")
+        assertEquals(2, folders.size)
+
+        assertEquals("4:18", TimeFormatter.formatDuration(258, zeroPadMinutes = false))
+        assertEquals("04:18", TimeFormatter.formatDuration(258, zeroPadMinutes = true))
+    }
+
+    @Test
+    fun audioMoodEngineEstimatesEnergyBuildsSimilarAndCalmQueues() {
+        val sampleRate = 16000
+        val seconds = 6
+        val quiet = ShortArray(sampleRate * seconds) { i ->
+            (kotlin.math.sin(2.0 * Math.PI * 220.0 * i / sampleRate) * 1200.0).toInt().toShort()
+        }
+        val loudPulse = ShortArray(sampleRate * seconds) { i ->
+            val phaseInBeat = (i % (sampleRate / 2)).toFloat() / (sampleRate / 2)
+            val env = if (phaseInBeat < 0.2f) 1.0 else 0.1
+            (kotlin.math.sin(2.0 * Math.PI * 180.0 * i / sampleRate) * 24000.0 * env).toInt().toShort()
+        }
+
+        val (quietBpm, quietEnergy) = AudioMoodEngine.estimateFromPcm(quiet, sampleRate, 1)
+        val (pulseBpm, pulseEnergy) = AudioMoodEngine.estimateFromPcm(loudPulse, sampleRate, 1)
+
+        assertTrue(quietBpm in 60..190)
+        assertTrue(pulseBpm in 60..190)
+        assertTrue(pulseEnergy > quietEnergy)
+
+        val features = mapOf(
+            "1" to TrackAudioFeatures("1", bpm = 86, energy = 0.25f),
+            "2" to TrackAudioFeatures("2", bpm = 90, energy = 0.30f),
+            "3" to TrackAudioFeatures("3", bpm = 138, energy = 0.85f)
+        )
+
+        val similar = AudioMoodEngine.buildSimilarQueue(testTracks[0], testTracks, features)
+        assertEquals(listOf("1", "2", "3"), similar.map { it.id })
+
+        val calm = AudioMoodEngine.buildCalmQueue(testTracks, features)
+        assertEquals(listOf("1", "2", "3"), calm.map { it.id })
+    }
+
+    @Test
+    fun fingerprintMatchingFindsTimeShiftedSongAndRejectsNoise() {
+        val sampleRate = AudioFingerprintEngine.TARGET_SAMPLE_RATE
+        val durationSec = 10
+        val totalSamples = sampleRate * durationSec
+
+        // Build two distinct multi-chord melodies with clear notes changing every 0.35s.
+        fun synthesizeMelody(seedNotes: DoubleArray): ShortArray {
+            val out = ShortArray(totalSamples)
+            val noteLen = (sampleRate * 0.35).toInt()
+            for (i in 0 until totalSamples) {
+                val step = (i / noteLen) % seedNotes.size
+                val baseFreq = seedNotes[step]
+                val harmonic1 = seedNotes[(step + 2) % seedNotes.size] * 1.5
+                val harmonic2 = baseFreq * 2.0
+                val tInNote = (i % noteLen).toFloat() / noteLen
+                val env = (1f - tInNote * 0.55f)
+                val wave =
+                    kotlin.math.sin(2.0 * Math.PI * baseFreq * i / sampleRate) * 0.5 +
+                        kotlin.math.sin(2.0 * Math.PI * harmonic1 * i / sampleRate) * 0.3 +
+                        kotlin.math.sin(2.0 * Math.PI * harmonic2 * i / sampleRate) * 0.2
+                out[i] = (wave * 18000.0 * env).toInt().coerceIn(-32767, 32767).toShort()
+            }
+            return out
+        }
+
+        val songA = synthesizeMelody(doubleArrayOf(392.0, 493.88, 587.33, 659.25, 440.0, 523.25, 783.99, 698.46))
+        val songB = synthesizeMelody(doubleArrayOf(329.63, 415.30, 554.37, 622.25, 739.99, 466.16, 830.61, 932.33))
+
+        val hashesA = AudioFingerprintEngine.fingerprintPcm(songA, sampleRate, 1)
+        val hashesB = AudioFingerprintEngine.fingerprintPcm(songB, sampleRate, 1)
+
+        assertTrue("Expected hashes for Song A", hashesA.size > 20)
+        assertTrue("Expected hashes for Song B", hashesB.size > 20)
+
+        val database = buildList {
+            hashesA.forEach { add("songA" to it) }
+            hashesB.forEach { add("songB" to it) }
+        }
+
+        // Take a 4-second clip starting at 3 seconds into Song A and add mild room noise.
+        val clipStart = 3 * sampleRate
+        val clipLen = 4 * sampleRate
+        val rng = Random(7)
+        val noisyClip = ShortArray(clipLen) { idx ->
+            val noise = rng.nextInt(-1800, 1800)
+            (songA[clipStart + idx].toInt() + noise).coerceIn(-32767, 32767).toShort()
+        }
+
+        val queryHashes = AudioFingerprintEngine.fingerprintPcm(noisyClip, sampleRate, 1)
+        val match = AudioFingerprintEngine.matchByTimeOffset(queryHashes, database)
+
+        assertEquals("songA", match?.trackId)
+        assertTrue((match?.alignedHits ?: 0) >= AudioFingerprintEngine.DEFAULT_MIN_ALIGNED_HITS)
+        assertTrue((match?.offsetFrames ?: 0) > 0)
+
+        // Random white noise must return null ("Not found").
+        val noiseClip = ShortArray(clipLen) { rng.nextInt(-12000, 12000).toShort() }
+        val noiseHashes = AudioFingerprintEngine.fingerprintPcm(noiseClip, sampleRate, 1)
+        val noiseMatch = AudioFingerprintEngine.matchByTimeOffset(noiseHashes, database)
+        assertNull(noiseMatch)
+    }
+
+    @Test
+    fun recognitionTestSummaryAndCsvExportWork() {
+        val trials = listOf(
+            RecognitionTrial(
+                id = 1,
+                timestampMs = 1_700_000_000_000L,
+                correctTrackId = "1",
+                correctSongTitle = "Rain, \"Soft\" Mix",
+                predictedTrackId = "1",
+                predictedSongTitle = "Rain, \"Soft\" Mix",
+                noiseLevel = NoiseLevel.QUIET,
+                clipLengthSeconds = 5,
+                matchTimeMs = 40L,
+                alignedHits = 24,
+                confidence = 0.85f
+            ),
+            RecognitionTrial(
+                id = 2,
+                timestampMs = 1_700_000_005_000L,
+                correctTrackId = "2",
+                correctSongTitle = "Quiet Concrete",
+                predictedTrackId = null,
+                predictedSongTitle = "Not found",
+                noiseLevel = NoiseLevel.LOUD,
+                clipLengthSeconds = 3,
+                matchTimeMs = 60L,
+                alignedHits = 2,
+                confidence = 0.0f
+            ),
+            RecognitionTrial(
+                id = 3,
+                timestampMs = 1_700_000_010_000L,
+                correctTrackId = "3",
+                correctSongTitle = "Dawn Horizon",
+                predictedTrackId = "1",
+                predictedSongTitle = "Rain, \"Soft\" Mix",
+                noiseLevel = NoiseLevel.QUIET,
+                clipLengthSeconds = 8,
+                matchTimeMs = 50L,
+                alignedHits = 9,
+                confidence = 0.32f
+            )
+        )
+
+        val summary = RecognitionTestEngine.computeSummary(trials)
+        assertEquals(3, summary.totalTrials)
+        assertEquals(1, summary.correctTrials)
+        assertEquals(1, summary.wrongTrials)
+        assertEquals(1, summary.notFoundTrials)
+        assertEquals(50L, summary.avgMatchTimeMs)
+        assertEquals(33.33f, summary.accuracyPercent, 0.1f)
+        assertEquals(1 to 2, summary.accuracyByNoise[NoiseLevel.QUIET])
+        assertEquals(0 to 1, summary.accuracyByNoise[NoiseLevel.LOUD])
+
+        val csv = RecognitionTestEngine.exportToCsv(trials)
+        val lines = csv.trim().lines()
+        assertEquals(4, lines.size)
+        assertTrue(lines[0].startsWith("trial_id,timestamp_ms,correct_song,predicted_song"))
+        assertTrue(lines[1].contains("\"Rain, \"\"Soft\"\" Mix\""))
+        assertTrue(lines[2].contains(",NOT_FOUND,Loud,3,60,2,0"))
+        assertTrue(lines[3].contains(",WRONG,Quiet,8,50,9,32"))
+    }
+
+    @Test
+    fun customThemeJsonValidatesContrastFontRadiusAndRoundTrips() {
+        val validJson = """
+            {
+              "name": "Nordic Slate",
+              "description": "Cool dark studio palette",
+              "isDark": true,
+              "surface": "#161B22",
+              "surfaceContainer": "#21262D",
+              "onSurface": "#F0F6FC",
+              "onSurfaceVariant": "#B1BAC4",
+              "accent": "#58A6FF",
+              "onAccent": "#0D1117",
+              "outline": "#30363D",
+              "font": "BARLOW_CONDENSED",
+              "cornerRadiusDp": 14
+            }
+        """.trimIndent()
+
+        val validResult = CustomThemeJsonEngine.validateAndBuild(validJson)
+        assertTrue(validResult is CustomThemeValidationResult.Valid)
+        val valid = validResult as CustomThemeValidationResult.Valid
+        assertEquals(ShurFontRole.BARLOW_CONDENSED, valid.draft.fontRole)
+        assertEquals(14, valid.draft.cornerRadiusDp)
+        assertTrue(valid.contrast.passesAll)
+
+        // Round-trip serialization used for offline DataStore saving.
+        val serialized = CustomThemeJsonEngine.serializeDraft(valid.draft)
+        val reloaded = CustomThemeJsonEngine.validateAndBuild(serialized)
+        assertTrue(reloaded is CustomThemeValidationResult.Valid)
+        assertEquals(valid.draft, (reloaded as CustomThemeValidationResult.Valid).draft)
+
+        // Reject low text contrast.
+        val lowContrast = validJson.replace("#F0F6FC", "#3A3F45")
+        val lowResult = CustomThemeJsonEngine.validateAndBuild(lowContrast)
+        assertTrue(lowResult is CustomThemeValidationResult.Invalid)
+        assertTrue((lowResult as CustomThemeValidationResult.Invalid).reason.contains("contrast", ignoreCase = true))
+
+        // Reject unsupported font.
+        val badFont = validJson.replace("BARLOW_CONDENSED", "COMIC_SANS")
+        assertTrue(CustomThemeJsonEngine.validateAndBuild(badFont) is CustomThemeValidationResult.Invalid)
+
+        // Reject out-of-range corner radius.
+        val badRadius = validJson.replace("14", "48")
+        assertTrue(CustomThemeJsonEngine.validateAndBuild(badRadius) is CustomThemeValidationResult.Invalid)
+
+        // Reject invalid hex code.
+        val badHex = validJson.replace("#58A6FF", "blue")
+        assertTrue(CustomThemeJsonEngine.validateAndBuild(badHex) is CustomThemeValidationResult.Invalid)
+
+        // Reject markdown-wrapped non-raw JSON.
+        val fenced = "```json\n$validJson\n```"
+        assertTrue(CustomThemeJsonEngine.validateAndBuild(fenced) is CustomThemeValidationResult.Invalid)
+    }
+}

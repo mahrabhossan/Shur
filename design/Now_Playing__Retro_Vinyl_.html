@@ -1,0 +1,246 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shur — Now Playing (Retro Vinyl)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="4f59b45b94dd3eff===../../design-systems/retro-vinyl/tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#B9410E',
+        'on-accent': '#FFFFFF',
+        'accent-container': '#F7DFD4',
+        'on-accent-container': '#5C1E05',
+        'light-primary': '#6E4730',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#EFE1CE',
+        'light-on-primary-container': '#3B2518',
+        'light-secondary': '#5A4232',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#E8DAC7',
+        'light-on-secondary-container': '#3B2518',
+        'light-tertiary': '#8C583A',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#F3E5D5',
+        'light-on-tertiary-container': '#4A2C1A',
+        'light-error': '#A32424',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FADADA',
+        'light-on-error-container': '#6B1111',
+        'light-background': '#F6EFE2',
+        'light-on-background': '#2B1D14',
+        'light-surface': '#F6EFE2',
+        'light-surface-dim': '#E0D3BE',
+        'light-surface-bright': '#FBF7EE',
+        'light-surface-container-lowest': '#FBF7EE',
+        'light-surface-container-low': '#F1E8D8',
+        'light-surface-container': '#EBE0CD',
+        'light-surface-container-high': '#E4D7C3',
+        'light-surface-container-highest': '#DDD0BA',
+        'light-on-surface': '#2B1D14',
+        'light-surface-variant': '#E4D7C3',
+        'light-on-surface-variant': '#5A4232',
+        'light-outline': '#785E4D',
+        'light-outline-variant': '#C9B9A3',
+        'light-inverse-surface': '#2B1D14',
+        'light-inverse-on-surface': '#F6EFE2',
+        'light-inverse-primary': '#E6B89C',
+        'dark-primary': '#E6B89C',
+        'dark-on-primary': '#3B2518',
+        'dark-primary-container': '#5A4232',
+        'dark-on-primary-container': '#F6EFE2',
+        'dark-secondary': '#D1BFA9',
+        'dark-on-secondary': '#2B1D14',
+        'dark-secondary-container': '#453226',
+        'dark-on-secondary-container': '#EFE1CE',
+        'dark-tertiary': '#E0A889',
+        'dark-on-tertiary': '#3B2518',
+        'dark-tertiary-container': '#593826',
+        'dark-on-tertiary-container': '#F6EFE2',
+        'dark-error': '#F28B82',
+        'dark-on-error': '#4A0E0E',
+        'dark-error-container': '#7A1C1C',
+        'dark-on-error-container': '#FADADA',
+        'dark-background': '#1E140E',
+        'dark-on-background': '#F3E8D8',
+        'dark-surface': '#1E140E',
+        'dark-surface-dim': '#170F0A',
+        'dark-surface-bright': '#3D2B20',
+        'dark-surface-container-lowest': '#170F0A',
+        'dark-surface-container-low': '#261A13',
+        'dark-surface-container': '#2E2018',
+        'dark-surface-container-high': '#38271E',
+        'dark-surface-container-highest': '#422F24',
+        'dark-on-surface': '#F3E8D8',
+        'dark-surface-variant': '#38271E',
+        'dark-on-surface-variant': '#CBB8A4',
+        'dark-outline': '#9A8472',
+        'dark-outline-variant': '#5A4232',
+        'dark-inverse-surface': '#F6EFE2',
+        'dark-inverse-on-surface': '#2B1D14',
+        'dark-inverse-primary': '#6E4730',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Radio Canada Big"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '52px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Radio+Canada+Big:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-light-surface px-page-margin py-gutter-xl flex flex-col justify-between gap-gutter-xl">
+    <!-- Top Contextual Bar -->
+    <header class="flex items-center justify-between gap-gutter-md">
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Back to library" class="w-[48px] h-[48px] rounded-full bg-light-surface-container border border-light-outline-variant text-light-on-surface inline-flex items-center justify-center hover:bg-light-surface-container-high">
+        <span class="material-symbols-outlined text-[24px]" aria-hidden="true">keyboard_arrow_down</span>
+      </button>
+
+      <div class="flex flex-col items-center">
+        <span class="font-mono text-mono-md text-light-on-surface-variant" data-design-text-token="mono-md">SIDE A · 33 RPM</span>
+        <span class="font-label text-label-lg text-light-on-surface" data-design-text-token="label-lg">Study Mix · LP</span>
+      </div>
+
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Open calm queue" class="w-[48px] h-[48px] rounded-full bg-light-surface-container border border-light-outline-variant text-light-on-surface inline-flex items-center justify-center hover:bg-light-surface-container-high">
+        <span class="material-symbols-outlined text-[22px]" aria-hidden="true">queue_music</span>
+      </button>
+    </header>
+
+    <!-- Hero Vinyl Sleeve & Record -->
+    <main class="flex flex-col gap-gutter-xl">
+      <div class="relative w-full aspect-square rounded-lg bg-light-surface-container border border-light-outline-variant p-gutter-md flex items-center justify-center">
+        <!-- Concentric Vinyl Groove Frame -->
+        <div class="w-full h-full rounded-full bg-light-on-surface p-gutter-lg flex items-center justify-center border-2 border-light-outline-variant">
+          <div class="w-full h-full rounded-full border border-light-outline p-gutter-sm flex items-center justify-center">
+            <div class="relative w-full h-full rounded-full overflow-hidden border-2 border-accent">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDrP3GCeCiWuYMgJU_vnUbzG_Ev38r1etKJO1zlUj9yP8PEpUDLDS_JIZZ9af1fdIl5PMffPG5W8im805ew1I426LIgcPdQAj3w8WzFo_Ao-jLF2_M6TVK7-U_n2FE8SPgPcsO2EJ3q5b3TG9yya7yoLCJ4OgAy3aiTz-Hs08fu-Qb7hJnksEh8S3PN6S_Pz-o5s9QarkOO8GNLWb6Ilh_oiGVGphlWjMq22RAyhGR6VSTe2LgbIw" alt="Midnight Rain by Kiasmos vinyl label" class="w-full h-full object-cover" data-stitch-original-src="9e534ee4be92ecab===../../images/cover_blurred.jpg">
+              <span class="w-5 h-5 rounded-full bg-light-surface border-2 border-light-on-surface absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Track Title & Artist -->
+      <div class="flex items-start justify-between gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs min-w-0">
+          <h1 class="font-headline text-display-lg-mobile text-light-on-surface text-balance" data-design-text-token="display-lg-mobile">Midnight Rain</h1>
+          <p class="font-body text-title-lg text-light-on-surface-variant" data-design-text-token="title-lg">Kiasmos · Blurred</p>
+        </div>
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Save track to calm queue" class="w-[48px] h-[48px] rounded-full bg-light-surface-container border border-light-outline-variant text-light-on-surface inline-flex items-center justify-center shrink-0 hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-[24px]" aria-hidden="true">bookmark_border</span>
+        </button>
+      </div>
+
+      <!-- Tape-Counter Progress Bar -->
+      <div class="flex flex-col gap-gutter-sm">
+        <div class="w-full h-2.5 rounded-full bg-light-surface-container-highest border border-light-outline-variant overflow-hidden" role="progressbar" aria-valuenow="42" aria-valuemin="0" aria-valuemax="100" aria-label="Track progress">
+          <div class="w-[42%] h-full bg-accent rounded-full"></div>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums" data-design-text-token="mono-md">01:48</span>
+          <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums" data-design-text-token="mono-md">04:18</span>
+        </div>
+      </div>
+
+      <!-- Transport Controls -->
+      <div class="flex items-center justify-between gap-gutter-sm pt-gutter-sm">
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle shuffle" class="w-[48px] h-[48px] rounded-full text-light-on-surface-variant inline-flex items-center justify-center hover:bg-light-surface-container">
+          <span class="material-symbols-outlined text-[24px]" aria-hidden="true">shuffle</span>
+        </button>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Previous track" class="w-[56px] h-[56px] rounded-full bg-light-surface-container border border-light-outline-variant text-light-on-surface inline-flex items-center justify-center hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-[28px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">skip_previous</span>
+        </button>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Pause track" class="w-[72px] h-[72px] rounded-full bg-accent text-on-accent inline-flex items-center justify-center transition-transform duration-state-change ease-state-change active:scale-95">
+          <span class="material-symbols-outlined text-[36px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">pause</span>
+        </button>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Next track" class="w-[56px] h-[56px] rounded-full bg-light-surface-container border border-light-outline-variant text-light-on-surface inline-flex items-center justify-center hover:bg-light-surface-container-high">
+          <span class="material-symbols-outlined text-[28px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">skip_next</span>
+        </button>
+
+        <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle repeat" class="w-[48px] h-[48px] rounded-full text-accent inline-flex items-center justify-center hover:bg-light-surface-container">
+          <span class="material-symbols-outlined text-[24px]" aria-hidden="true">repeat_one</span>
+        </button>
+      </div>
+    </main>
+
+    <!-- Bottom Utility Row -->
+    <footer class="flex items-center justify-between pt-gutter-sm border-t border-light-outline-variant">
+      <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="min-h-[48px] px-gutter-lg rounded-full bg-light-surface-container border border-light-outline-variant text-light-on-surface font-label text-label-lg inline-flex items-center gap-gutter-sm hover:bg-light-surface-container-high">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">timer</span>
+        <span data-design-text-token="label-lg">Focus 25:00</span>
+      </button>
+
+      <span class="font-mono text-mono-md text-light-on-surface-variant" data-design-text-token="mono-md">ANALOG · OFFLINE</span>
+    </footer>
+  </div>
+
+
+</body></html>

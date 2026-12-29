@@ -1,0 +1,497 @@
+package com.example.core.model
+
+import kotlin.math.abs
+
+/**
+ * Exact theme definitions translated from the Shur Stitch design specs.
+ * Pure Kotlin — reusable on Android, Desktop/Windows, or Compose Multiplatform.
+ */
+object ShurPresets {
+
+    val Minimal = ShurThemeSpec(
+        id = ShurThemeId.MINIMAL,
+        displayName = "Warm Paper",
+        shortDescription = "Daylight contrast",
+        palette = ShurPalette(
+            accent = 0xFFB84027,
+            onAccent = 0xFFFFFFFF,
+            accentContainer = 0xFFFCECE8,
+            onAccentContainer = 0xFF5E1E12,
+            accentText = 0xFFB84027,
+            primary = 0xFF6C5B57,
+            onPrimary = 0xFFFFF6F4,
+            primaryContainer = 0xFFF5DDD9,
+            onPrimaryContainer = 0xFF5E4E4B,
+            secondary = 0xFF665D5B,
+            onSecondary = 0xFFFFF7F6,
+            secondaryContainer = 0xFFEDE0DD,
+            onSecondaryContainer = 0xFF58504E,
+            tertiary = 0xFF795560,
+            onTertiary = 0xFFFFF7F7,
+            tertiaryContainer = 0xFFF4C5D3,
+            onTertiaryContainer = 0xFF5F3E49,
+            error = 0xFF9E3F4E,
+            onError = 0xFFFFF7F7,
+            errorContainer = 0xFFFF8B9A,
+            onErrorContainer = 0xFF782232,
+            background = 0xFFFFF8F6,
+            onBackground = 0xFF1D1B1A,
+            surface = 0xFFFFF8F6,
+            surfaceDim = 0xFFE3D7D5,
+            surfaceBright = 0xFFFFFFFF,
+            surfaceContainerLowest = 0xFFFFFFFF,
+            surfaceContainerLow = 0xFFFAF2F0,
+            surfaceContainer = 0xFFF5ECEA,
+            surfaceContainerHigh = 0xFFF0E6E4,
+            surfaceContainerHighest = 0xFFEBE0DE,
+            onSurface = 0xFF1D1B1A,
+            surfaceVariant = 0xFFEBE0DE,
+            onSurfaceVariant = 0xFF5C5452,
+            outline = 0xFF817977,
+            outlineVariant = 0xFFD4CBC9,
+            inverseSurface = 0xFF1D1B1A,
+            inverseOnSurface = 0xFFFAF2F0,
+            inversePrimary = 0xFFFEE6E1
+        ),
+        typography = ShurTypographySpec(
+            displayFont = ShurFontRole.WIX_MADEFOR_DISPLAY,
+            bodyFont = ShurFontRole.RADIO_CANADA_BIG,
+            monoFont = ShurFontRole.SOURCE_CODE_PRO,
+            headlineScale = 1.0f,
+            uppercaseHeadlines = false,
+            headlineLetterSpacingSp = -0.4f
+        ),
+        shapes = ShurShapeSpec(
+            smallRadiusDp = 6,
+            mediumRadiusDp = 16,
+            largeRadiusDp = 20,
+            extraLargeRadiusDp = 28
+        ),
+        flags = ShurStyleFlags(
+            isDark = false,
+            isRetro = false,
+            isPoster = false,
+            outlinedControls = false,
+            vinylArtwork = false,
+            cassetteTimer = false,
+            zeroPaddedTime = false,
+            monoSubtitles = false,
+            activeNavUsesOnSurfaceLabel = false
+        )
+    )
+
+    val Retro = ShurThemeSpec(
+        id = ShurThemeId.RETRO,
+        displayName = "Retro Vinyl",
+        shortDescription = "Cream & burnt orange",
+        palette = ShurPalette(
+            accent = 0xFFB9410E,
+            onAccent = 0xFFFFFFFF,
+            accentContainer = 0xFFF7DFD4,
+            onAccentContainer = 0xFF5C1E05,
+            accentText = 0xFFB9410E,
+            primary = 0xFF6E4730,
+            onPrimary = 0xFFFFFFFF,
+            primaryContainer = 0xFFEFE1CE,
+            onPrimaryContainer = 0xFF3B2518,
+            secondary = 0xFF5A4232,
+            onSecondary = 0xFFFFFFFF,
+            secondaryContainer = 0xFFE8DAC7,
+            onSecondaryContainer = 0xFF3B2518,
+            tertiary = 0xFF8C583A,
+            onTertiary = 0xFFFFFFFF,
+            tertiaryContainer = 0xFFF3E5D5,
+            onTertiaryContainer = 0xFF4A2C1A,
+            error = 0xFFA32424,
+            onError = 0xFFFFFFFF,
+            errorContainer = 0xFFFADADA,
+            onErrorContainer = 0xFF6B1111,
+            background = 0xFFF6EFE2,
+            onBackground = 0xFF2B1D14,
+            surface = 0xFFF6EFE2,
+            surfaceDim = 0xFFE0D3BE,
+            surfaceBright = 0xFFFBF7EE,
+            surfaceContainerLowest = 0xFFFBF7EE,
+            surfaceContainerLow = 0xFFF1E8D8,
+            surfaceContainer = 0xFFEBE0CD,
+            surfaceContainerHigh = 0xFFE4D7C3,
+            surfaceContainerHighest = 0xFFDDD0BA,
+            onSurface = 0xFF2B1D14,
+            surfaceVariant = 0xFFE4D7C3,
+            onSurfaceVariant = 0xFF5A4232,
+            outline = 0xFF785E4D,
+            outlineVariant = 0xFFC9B9A3,
+            inverseSurface = 0xFF2B1D14,
+            inverseOnSurface = 0xFFF6EFE2,
+            inversePrimary = 0xFFE6B89C
+        ),
+        typography = ShurTypographySpec(
+            displayFont = ShurFontRole.WIX_MADEFOR_DISPLAY,
+            bodyFont = ShurFontRole.RADIO_CANADA_BIG,
+            monoFont = ShurFontRole.SOURCE_CODE_PRO,
+            headlineScale = 1.0f,
+            uppercaseHeadlines = false,
+            headlineLetterSpacingSp = -0.4f
+        ),
+        shapes = ShurShapeSpec(
+            smallRadiusDp = 6,
+            mediumRadiusDp = 16,
+            largeRadiusDp = 20,
+            extraLargeRadiusDp = 28
+        ),
+        flags = ShurStyleFlags(
+            isDark = false,
+            isRetro = true,
+            isPoster = false,
+            outlinedControls = true,
+            vinylArtwork = true,
+            cassetteTimer = true,
+            zeroPaddedTime = true,
+            monoSubtitles = true,
+            activeNavUsesOnSurfaceLabel = false
+        )
+    )
+
+    val Poster = ShurThemeSpec(
+        id = ShurThemeId.POSTER,
+        displayName = "Bold Poster",
+        shortDescription = "Near-black & red",
+        palette = ShurPalette(
+            accent = 0xFFE62828,
+            onAccent = 0xFF070707,
+            accentContainer = 0xFF3B1010,
+            onAccentContainer = 0xFFFFD6D6,
+            accentText = 0xFFFFD6D6,
+            primary = 0xFFF5F3EE,
+            onPrimary = 0xFF111111,
+            primaryContainer = 0xFF262626,
+            onPrimaryContainer = 0xFFF5F3EE,
+            secondary = 0xFFA8A49E,
+            onSecondary = 0xFF111111,
+            secondaryContainer = 0xFF242424,
+            onSecondaryContainer = 0xFFE5E2DC,
+            tertiary = 0xFFD4D0C8,
+            onTertiary = 0xFF111111,
+            tertiaryContainer = 0xFF2E2E2E,
+            onTertiaryContainer = 0xFFF5F3EE,
+            error = 0xFFFF6B6B,
+            onError = 0xFF2B0505,
+            errorContainer = 0xFF5C1414,
+            onErrorContainer = 0xFFFFD6D6,
+            background = 0xFF111111,
+            onBackground = 0xFFF5F3EE,
+            surface = 0xFF111111,
+            surfaceDim = 0xFF0B0B0B,
+            surfaceBright = 0xFF2A2A2A,
+            surfaceContainerLowest = 0xFF0D0D0D,
+            surfaceContainerLow = 0xFF181818,
+            surfaceContainer = 0xFF202020,
+            surfaceContainerHigh = 0xFF282828,
+            surfaceContainerHighest = 0xFF303030,
+            onSurface = 0xFFF5F3EE,
+            surfaceVariant = 0xFF262626,
+            onSurfaceVariant = 0xFFB0ACA5,
+            outline = 0xFF85817B,
+            outlineVariant = 0xFF363636,
+            inverseSurface = 0xFFF5F3EE,
+            inverseOnSurface = 0xFF111111,
+            inversePrimary = 0xFFE62828
+        ),
+        typography = ShurTypographySpec(
+            displayFont = ShurFontRole.BARLOW_CONDENSED,
+            bodyFont = ShurFontRole.COMMISSIONER,
+            monoFont = ShurFontRole.FRAGMENT_MONO,
+            headlineScale = 1.15f,
+            uppercaseHeadlines = true,
+            headlineLetterSpacingSp = 0.2f
+        ),
+        shapes = ShurShapeSpec(
+            smallRadiusDp = 6,
+            mediumRadiusDp = 16,
+            largeRadiusDp = 20,
+            extraLargeRadiusDp = 28
+        ),
+        flags = ShurStyleFlags(
+            isDark = true,
+            isRetro = false,
+            isPoster = true,
+            outlinedControls = false,
+            vinylArtwork = false,
+            cassetteTimer = false,
+            zeroPaddedTime = false,
+            monoSubtitles = false,
+            activeNavUsesOnSurfaceLabel = true
+        )
+    )
+
+    /**
+     * Resolves the active ShurThemeSpec given the user's selected mode and current local hour (0..23).
+     * Auto mode uses Minimal by day (06:00–18:59) and Poster at night (19:00–05:59).
+     */
+    fun resolveEffectiveTheme(
+        selectedId: ShurThemeId,
+        hourOfDay: Int,
+        customTheme: ShurThemeSpec?
+    ): ShurThemeSpec = when (selectedId) {
+        ShurThemeId.MINIMAL -> Minimal
+        ShurThemeId.RETRO -> Retro
+        ShurThemeId.POSTER -> Poster
+        ShurThemeId.AUTO -> if (hourOfDay in 6..18) Minimal else Poster
+        ShurThemeId.CUSTOM -> customTheme ?: Minimal
+    }
+
+    fun isDaytime(hourOfDay: Int): Boolean = hourOfDay in 6..18
+
+    /**
+     * Pure Kotlin parser that converts a natural-language theme prompt into a real, high-contrast
+     * ShurThemeSpec saved locally. Supports keywords and optional #RRGGBB hex codes.
+     */
+    fun parseCustomThemePrompt(rawPrompt: String): ShurThemeSpec {
+        val clean = rawPrompt.trim().ifEmpty { "Chalkboard slate with warm cream text" }
+        val lower = clean.lowercase()
+
+        // Match an explicit hex accent if the user typed one
+        val hexRegex = Regex("#([0-9a-fA-F]{6})")
+        val matchedHex = hexRegex.find(clean)?.groupValues?.get(1)?.let {
+            ("FF$it").toLong(16)
+        }
+
+        val isDark = listOf(
+            "dark", "night", "black", "slate", "chalkboard", "charcoal",
+            "midnight", "espresso", "walnut", "obsidian", "noir", "deep", "dusk"
+        ).any { it in lower } && !listOf("light", "daylight", "paper", "cream surface", "ivory").any { it in lower }
+
+        val palette = when {
+            "chalkboard" in lower || "slate" in lower -> buildPalette(
+                dark = true,
+                surface = 0xFF1D2426,
+                container = 0xFF273033,
+                onSurface = 0xFFF4EFE4,
+                onSurfaceVariant = 0xFFB8C2C0,
+                outline = 0xFF435154,
+                accent = matchedHex ?: 0xFFE29D52,
+                onAccent = 0xFF1A140C
+            )
+            "ocean" in lower || "sea" in lower || "teal" in lower || "blue" in lower -> if (isDark) {
+                buildPalette(
+                    dark = true,
+                    surface = 0xFF0E1B24,
+                    container = 0xFF172A36,
+                    onSurface = 0xFFEBF3F7,
+                    onSurfaceVariant = 0xFF9EB4C2,
+                    outline = 0xFF2E4858,
+                    accent = matchedHex ?: 0xFF3FA7B8,
+                    onAccent = 0xFF07161B
+                )
+            } else {
+                buildPalette(
+                    dark = false,
+                    surface = 0xFFF2F7F9,
+                    container = 0xFFE2ECEF,
+                    onSurface = 0xFF15252B,
+                    onSurfaceVariant = 0xFF4E626A,
+                    outline = 0xFFBACAD0,
+                    accent = matchedHex ?: 0xFF1B6B7D,
+                    onAccent = 0xFFFFFFFF
+                )
+            }
+            "forest" in lower || "moss" in lower || "sage" in lower || "green" in lower || "mint" in lower -> if (isDark) {
+                buildPalette(
+                    dark = true,
+                    surface = 0xFF141D17,
+                    container = 0xFF1E2B22,
+                    onSurface = 0xFFEDF2EA,
+                    onSurfaceVariant = 0xFFAAB8AC,
+                    outline = 0xFF36483B,
+                    accent = matchedHex ?: 0xFF77B37C,
+                    onAccent = 0xFF0E1A10
+                )
+            } else {
+                buildPalette(
+                    dark = false,
+                    surface = 0xFFF4F7F2,
+                    container = 0xFFE4ECE0,
+                    onSurface = 0xFF1B261C,
+                    onSurfaceVariant = 0xFF516052,
+                    outline = 0xFFBECBB9,
+                    accent = matchedHex ?: 0xFF3D6E47,
+                    onAccent = 0xFFFFFFFF
+                )
+            }
+            "walnut" in lower || "espresso" in lower || "coffee" in lower || "amber" in lower || "70s" in lower -> if (isDark) {
+                buildPalette(
+                    dark = true,
+                    surface = 0xFF1E140E,
+                    container = 0xFF2E2018,
+                    onSurface = 0xFFF3E8D8,
+                    onSurfaceVariant = 0xFFCBB8A4,
+                    outline = 0xFF5A4232,
+                    accent = matchedHex ?: 0xFFD97B38,
+                    onAccent = 0xFF1E1007
+                )
+            } else {
+                buildPalette(
+                    dark = false,
+                    surface = 0xFFF5ECDF,
+                    container = 0xFFE8DAC6,
+                    onSurface = 0xFF2B1D14,
+                    onSurfaceVariant = 0xFF5A4232,
+                    outline = 0xFFC9B9A3,
+                    accent = matchedHex ?: 0xFF9C421A,
+                    onAccent = 0xFFFFFFFF
+                )
+            }
+            "rose" in lower || "pink" in lower || "lavender" in lower || "violet" in lower || "indigo" in lower -> if (isDark) {
+                buildPalette(
+                    dark = true,
+                    surface = 0xFF1B1521,
+                    container = 0xFF281F31,
+                    onSurface = 0xFFF3ECF7,
+                    onSurfaceVariant = 0xFFBCADC7,
+                    outline = 0xFF453652,
+                    accent = matchedHex ?: 0xFFD97C9B,
+                    onAccent = 0xFF240B14
+                )
+            } else {
+                buildPalette(
+                    dark = false,
+                    surface = 0xFFFAF4F6,
+                    container = 0xFFEEE3E8,
+                    onSurface = 0xFF261C21,
+                    onSurfaceVariant = 0xFF63525B,
+                    outline = 0xFFD5C4CC,
+                    accent = matchedHex ?: 0xFF9E4463,
+                    onAccent = 0xFFFFFFFF
+                )
+            }
+            isDark -> buildPalette(
+                dark = true,
+                surface = 0xFF141414,
+                container = 0xFF222222,
+                onSurface = 0xFFF5F1EB,
+                onSurfaceVariant = 0xFFB5B0A8,
+                outline = 0xFF3E3B37,
+                accent = matchedHex ?: 0xFFE63946,
+                onAccent = 0xFF0A0A0A
+            )
+            else -> {
+                val hash = abs(clean.hashCode())
+                val accents = listOf(0xFFB84027L, 0xFF2C6E73L, 0xFF6A4E80L, 0xFF8C5A2BL, 0xFF3B6E4CL)
+                buildPalette(
+                    dark = false,
+                    surface = 0xFFFAF5F0,
+                    container = 0xFFEDE5DC,
+                    onSurface = 0xFF1E1B18,
+                    onSurfaceVariant = 0xFF5D564F,
+                    outline = 0xFFD1C7BC,
+                    accent = matchedHex ?: accents[hash % accents.size],
+                    onAccent = 0xFFFFFFFF
+                )
+            }
+        }
+
+        val retroMood = listOf("vinyl", "tape", "cassette", "turntable", "70s", "analog", "retro").any { it in lower }
+        val posterMood = listOf("poster", "bold", "matte", "brutalist", "uppercase").any { it in lower }
+
+        val title = clean.split(" ")
+            .filter { it.isNotBlank() }
+            .take(2)
+            .joinToString(" ") { word -> word.replaceFirstChar { it.uppercaseChar() } }
+            .ifBlank { "Custom" }
+
+        return ShurThemeSpec(
+            id = ShurThemeId.CUSTOM,
+            displayName = title,
+            shortDescription = if (isDark) "Custom dark" else "Custom light",
+            palette = palette,
+            typography = if (posterMood) Poster.typography else Minimal.typography,
+            shapes = Minimal.shapes,
+            flags = ShurStyleFlags(
+                isDark = isDark,
+                isRetro = retroMood,
+                isPoster = posterMood,
+                outlinedControls = retroMood,
+                vinylArtwork = retroMood,
+                cassetteTimer = retroMood,
+                zeroPaddedTime = retroMood,
+                monoSubtitles = retroMood,
+                activeNavUsesOnSurfaceLabel = isDark
+            )
+        )
+    }
+
+    private fun buildPalette(
+        dark: Boolean,
+        surface: Long,
+        container: Long,
+        onSurface: Long,
+        onSurfaceVariant: Long,
+        outline: Long,
+        accent: Long,
+        onAccent: Long
+    ): ShurPalette {
+        val lowest = if (dark) blend(surface, 0xFF000000, 0.25f) else 0xFFFFFFFF
+        val low = blend(surface, container, 0.45f)
+        val high = blend(container, onSurface, 0.06f)
+        val highest = blend(container, onSurface, 0.12f)
+        val accentContainer = blend(surface, accent, if (dark) 0.26f else 0.14f)
+        val onAccentContainer = if (dark) blend(accent, 0xFFFFFFFF, 0.72f) else blend(accent, 0xFF000000, 0.45f)
+        val accentText = if (dark) blend(accent, 0xFFFFFFFF, 0.55f) else accent
+
+        return ShurPalette(
+            accent = accent,
+            onAccent = onAccent,
+            accentContainer = accentContainer,
+            onAccentContainer = onAccentContainer,
+            accentText = accentText,
+            primary = if (dark) blend(onSurface, surface, 0.15f) else blend(onSurface, surface, 0.3f),
+            onPrimary = if (dark) surface else 0xFFFFFFFF,
+            primaryContainer = container,
+            onPrimaryContainer = onSurface,
+            secondary = onSurfaceVariant,
+            onSecondary = surface,
+            secondaryContainer = high,
+            onSecondaryContainer = onSurface,
+            tertiary = accent,
+            onTertiary = onAccent,
+            tertiaryContainer = accentContainer,
+            onTertiaryContainer = onAccentContainer,
+            error = if (dark) 0xFFEC7C8A else 0xFF9E3F4E,
+            onError = if (dark) 0xFF490013 else 0xFFFFFFFF,
+            errorContainer = if (dark) 0xFF7F2737 else 0xFFFFDAD6,
+            onErrorContainer = if (dark) 0xFFFFB3BC else 0xFF410002,
+            background = surface,
+            onBackground = onSurface,
+            surface = surface,
+            surfaceDim = lowest,
+            surfaceBright = highest,
+            surfaceContainerLowest = lowest,
+            surfaceContainerLow = low,
+            surfaceContainer = container,
+            surfaceContainerHigh = high,
+            surfaceContainerHighest = highest,
+            onSurface = onSurface,
+            surfaceVariant = high,
+            onSurfaceVariant = onSurfaceVariant,
+            outline = onSurfaceVariant,
+            outlineVariant = outline,
+            inverseSurface = onSurface,
+            inverseOnSurface = surface,
+            inversePrimary = accent
+        )
+    }
+
+    private fun blend(c1: Long, c2: Long, ratio: Float): Long {
+        val t = ratio.coerceIn(0f, 1f)
+        val r1 = (c1 shr 16) and 0xFF
+        val g1 = (c1 shr 8) and 0xFF
+        val b1 = c1 and 0xFF
+        val r2 = (c2 shr 16) and 0xFF
+        val g2 = (c2 shr 8) and 0xFF
+        val b2 = c2 and 0xFF
+        val r = (r1 + (r2 - r1) * t).toLong().coerceIn(0, 255)
+        val g = (g1 + (g2 - g1) * t).toLong().coerceIn(0, 255)
+        val b = (b1 + (b2 - b1) * t).toLong().coerceIn(0, 255)
+        return (0xFFL shl 24) or (r shl 16) or (g shl 8) or b
+    }
+}

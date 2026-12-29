@@ -1,0 +1,6 @@
+{
+  "name": "Shur",
+  "description": "Offline-first music player and focus timer with Minimal, Retro, Poster, and Auto day/night themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,297 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shur — Focus Mode</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="01a9c9b88fb8bbe0===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#B84027',
+        'on-accent': '#FFFFFF',
+        'accent-container': '#FCECE8',
+        'on-accent-container': '#5E1E12',
+        'light-primary': '#6C5B57',
+        'light-on-primary': '#FFF6F4',
+        'light-primary-container': '#F5DDD9',
+        'light-on-primary-container': '#5E4E4B',
+        'light-secondary': '#665D5B',
+        'light-on-secondary': '#FFF7F6',
+        'light-secondary-container': '#EDE0DD',
+        'light-on-secondary-container': '#58504E',
+        'light-tertiary': '#795560',
+        'light-on-tertiary': '#FFF7F7',
+        'light-tertiary-container': '#F4C5D3',
+        'light-on-tertiary-container': '#5F3E49',
+        'light-error': '#9E3F4E',
+        'light-on-error': '#FFF7F7',
+        'light-error-container': '#FF8B9A',
+        'light-on-error-container': '#782232',
+        'light-background': '#FFF8F6',
+        'light-on-background': '#1D1B1A',
+        'light-surface': '#FFF8F6',
+        'light-surface-dim': '#E3D7D5',
+        'light-surface-bright': '#FFFFFF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FAF2F0',
+        'light-surface-container': '#F5ECEA',
+        'light-surface-container-high': '#F0E6E4',
+        'light-surface-container-highest': '#EBE0DE',
+        'light-on-surface': '#1D1B1A',
+        'light-surface-variant': '#EBE0DE',
+        'light-on-surface-variant': '#5C5452',
+        'light-outline': '#817977',
+        'light-outline-variant': '#D4CBC9',
+        'light-inverse-surface': '#1D1B1A',
+        'light-inverse-on-surface': '#FAF2F0',
+        'light-inverse-primary': '#FEE6E1',
+        'dark-primary': '#D8C2BD',
+        'dark-on-primary': '#4C3D3A',
+        'dark-primary-container': '#534340',
+        'dark-on-primary-container': '#E2CBC7',
+        'dark-secondary': '#A79B99',
+        'dark-on-secondary': '#251F1D',
+        'dark-secondary-container': '#413A38',
+        'dark-on-secondary-container': '#C9BDBA',
+        'dark-tertiary': '#FFD5E0',
+        'dark-on-tertiary': '#694651',
+        'dark-tertiary-container': '#F4C5D3',
+        'dark-on-tertiary-container': '#5F3E49',
+        'dark-error': '#EC7C8A',
+        'dark-on-error': '#490013',
+        'dark-error-container': '#7F2737',
+        'dark-on-error-container': '#FF97A3',
+        'dark-background': '#141211',
+        'dark-on-background': '#EEE3E1',
+        'dark-surface': '#141211',
+        'dark-surface-dim': '#100E0D',
+        'dark-surface-bright': '#312B29',
+        'dark-surface-container-lowest': '#0D0B0B',
+        'dark-surface-container-low': '#1C1918',
+        'dark-surface-container': '#231F1E',
+        'dark-surface-container-high': '#2A2523',
+        'dark-surface-container-highest': '#332E2C',
+        'dark-on-surface': '#EEE3E1',
+        'dark-surface-variant': '#2A2523',
+        'dark-on-surface-variant': '#B2A9A7',
+        'dark-outline': '#7C7472',
+        'dark-outline-variant': '#4D4645',
+        'dark-inverse-surface': '#FFF8F6',
+        'dark-inverse-on-surface': '#1D1B1A',
+        'dark-inverse-primary': '#6C5B58',
+      },
+      borderRadius: {
+        'sm': '6px',
+        'DEFAULT': '12px',
+        'md': '16px',
+        'lg': '20px',
+        'xl': '28px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Wix Madefor Display"', 'sans-serif'],
+        'headline': ['"Wix Madefor Display"', 'sans-serif'],
+        'title': ['"Radio Canada Big"', 'sans-serif'],
+        'body': ['"Radio Canada Big"', 'sans-serif'],
+        'label': ['"Radio Canada Big"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['48px', { lineHeight: '52px', letterSpacing: '-1px', fontWeight: '700' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'mono-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Radio+Canada+Big:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Source+Code+Pro:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full max-w-[390px] mx-auto bg-light-surface flex flex-col justify-between">
+    <div class="px-page-margin pt-gutter-xl pb-gutter-lg flex flex-col gap-gutter-xl">
+      <!-- Header -->
+      <header class="flex flex-col gap-gutter-xs">
+        <h1 class="font-headline text-headline-lg-mobile text-light-on-surface" data-design-text-token="headline-lg-mobile">Focus</h1>
+        <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">Study timer paired with calm local tracks</p>
+      </header>
+
+      <!-- Timer Card -->
+      <section aria-label="Study timer" class="p-gutter-xl rounded-md bg-light-surface-container-low border border-light-outline-variant flex flex-col items-center gap-gutter-lg">
+        <!-- Interval Preset Tabs -->
+        <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" class="w-full">
+          <div role="tablist" aria-label="Study session length" class="grid grid-cols-3 gap-gutter-sm">
+            <button role="tab" type="button" data-mins="25" aria-selected="true" class="timer-preset min-h-[48px] rounded-full bg-accent text-on-accent font-label text-label-lg inline-flex items-center justify-center">
+              <span data-design-text-token="label-lg">25 min</span>
+            </button>
+            <button role="tab" type="button" data-mins="50" aria-selected="false" class="timer-preset min-h-[48px] rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-lg inline-flex items-center justify-center hover:bg-light-surface-container-high">
+              <span data-design-text-token="label-lg">50 min</span>
+            </button>
+            <button role="tab" type="button" data-mins="5" aria-selected="false" class="timer-preset min-h-[48px] rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-lg inline-flex items-center justify-center hover:bg-light-surface-container-high">
+              <span data-design-text-token="label-lg">5m break</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Timer Display -->
+        <div class="py-gutter-md flex flex-col items-center gap-gutter-xs">
+          <span id="timer-display" class="font-mono text-display-lg-mobile text-light-on-surface tabular-nums" data-design-text-token="display-lg-mobile">25:00</span>
+          <span class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">Session 1 of 4 · Offline</span>
+        </div>
+
+        <!-- Timer Actions -->
+        <div class="w-full grid grid-cols-2 gap-gutter-md">
+          <button id="timer-toggle-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="min-h-[48px] px-gutter-lg rounded-full bg-accent text-on-accent font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm hover:opacity-90">
+            <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">play_arrow</span>
+            <span data-design-text-token="label-lg">Start</span>
+          </button>
+
+          <button id="timer-reset-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="min-h-[48px] px-gutter-lg rounded-full bg-light-surface-container text-light-on-surface border border-light-outline-variant font-label text-label-lg inline-flex items-center justify-center gap-gutter-sm hover:bg-light-surface-container-high">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">refresh</span>
+            <span data-design-text-token="label-lg">Reset</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- Calm-song Queue -->
+      <section aria-label="Calm-song queue" class="flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <h2 class="font-headline text-headline-md text-light-on-surface" data-design-text-token="headline-md">Calm queue</h2>
+          <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums" data-design-text-token="mono-md">13:01</span>
+        </div>
+
+        <ul data-component-id="list-two-line" data-component-type="list" data-component-variant="two-line" class="divide-y divide-light-outline-variant">
+          <li class="min-h-[64px] py-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBA-p9Y6Exc1SqjY8F60ejoq_Ft0ylhxQwGDOriPDjgdi62rv-iFH7HZHGuCU3S_oWx0GEjuZGK7Q3dvW1iDPcz9O5ptc4aKrNhEi37MJ2kkatDA1kQpdCNokm974Wyc7dnrTFQwGIFyE6-1zgFdctR3ye4dN0gyHWgbSySaJ54P0Qert_FZgQJQcUlOKsjM7dku69aIICYnLZud0mEYSnjlIxEVgbunu18WKXaVBgzIXTDyB1Jja-k" alt="Quiet Concrete album cover" class="w-12 h-12 rounded-sm object-cover shrink-0" data-stitch-original-src="e982583440146e2a===../../images/cover_nocturne.jpg">
+              <div class="flex flex-col min-w-0">
+                <span class="font-title text-title-md text-accent truncate" data-design-text-token="title-md">Quiet Concrete</span>
+                <span class="font-body text-body-md text-light-on-surface-variant truncate" data-design-text-token="body-md">Nils Frahm · Playing next</span>
+              </div>
+            </div>
+            <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums shrink-0" data-design-text-token="mono-md">3:45</span>
+          </li>
+
+          <li class="min-h-[64px] py-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCLHf99YaeXFd8zbeJUrcV2RELYlitrQVWvP_3H6uUrNFeOthLyct4YF0ps4-z5BZoxmyUT6bYr-aHTUOrU0mOns0YrpnUojXRuZXf-oGXcq7Fc38upBr4gn0lDQxSfp6MeuPucTavLOriQQ_cOzHUw9zYFWTxTcdQW1BYLFX5D53gT8kaEQMpI8xW7diY6ROUvL8kQsyxFAEppnLzivjkxENOnnUcQm8nGDilYT8-jKHLZxQEvSEg" alt="Fern Study album cover" class="w-12 h-12 rounded-sm object-cover shrink-0" data-stitch-original-src="a4838a1462749611===../../images/cover_botanica.jpg">
+              <div class="flex flex-col min-w-0">
+                <span class="font-title text-title-md text-light-on-surface truncate" data-design-text-token="title-md">Fern Study</span>
+                <span class="font-body text-body-md text-light-on-surface-variant truncate" data-design-text-token="body-md">Ólafur Arnalds</span>
+              </div>
+            </div>
+            <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums shrink-0" data-design-text-token="mono-md">5:12</span>
+          </li>
+
+          <li class="min-h-[64px] py-gutter-md flex items-center justify-between gap-gutter-md">
+            <div class="flex items-center gap-gutter-md min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrDmDoM9AcWTC7mGMSQdEp2w2Q_1TRFnGnOR66umDRfJ54pLKhKzjdCA9bhsxFfQ9xZuKP0-DwxOaNj4mmfjbVfnRdnr76KXVGsNimZWUbHEbWTST5jYEKJGi20rD6YsF4Pt2cEA_3QeOf3-HKH8fNGC0tomYLKX1LKy0THH71I_bUz0dp88WqtbKICjUrkBVScaWvOOgutwWUan2xQBEu9P6LfTo5JLz9FcYDu6wNYx3Ngq8MNR" alt="Desert Horizon album cover" class="w-12 h-12 rounded-sm object-cover shrink-0" data-stitch-original-src="af05117d72a8b54e===../../images/cover_horizon.jpg">
+              <div class="flex flex-col min-w-0">
+                <span class="font-title text-title-md text-light-on-surface truncate" data-design-text-token="title-md">Desert Horizon</span>
+                <span class="font-body text-body-md text-light-on-surface-variant truncate" data-design-text-token="body-md">Ryuichi Sakamoto</span>
+              </div>
+            </div>
+            <span class="font-mono text-mono-md text-light-on-surface-variant tabular-nums shrink-0" data-design-text-token="mono-md">4:04</span>
+          </li>
+        </ul>
+      </section>
+    </div>
+
+    <!-- Bottom Navigation -->
+    <nav aria-label="Main navigation" class="sticky bottom-0 z-20 border-t border-light-outline-variant bg-light-surface-container-low px-gutter-sm">
+      <ul class="grid grid-cols-4 items-center">
+        <li>
+          <a href="#library" class="min-h-[64px] py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">library_music</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Library</span>
+          </a>
+        </li>
+        <li>
+          <a href="#focus" aria-current="page" class="min-h-[64px] py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-accent">
+            <span class="material-symbols-outlined text-[24px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">timer</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Focus</span>
+          </a>
+        </li>
+        <li>
+          <a href="#identify" class="min-h-[64px] py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">mic</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Identify</span>
+          </a>
+        </li>
+        <li>
+          <a href="#themes" class="min-h-[64px] py-gutter-sm flex flex-col items-center justify-center gap-gutter-xs text-light-on-surface-variant hover:text-light-on-surface">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">palette</span>
+            <span class="font-label text-label-md" data-design-text-token="label-md">Themes</span>
+          </a>
+        </li>
+      </ul>
+    </nav>
+  </div>
+
+  <script>
+    (function () {
+      var presets = document.querySelectorAll('.timer-preset');
+      var display = document.getElementById('timer-display');
+      presets.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          presets.forEach(function (b) {
+            b.setAttribute('aria-selected', 'false');
+            b.className = 'timer-preset min-h-[48px] rounded-full bg-light-surface-container text-light-on-surface-variant font-label text-label-lg inline-flex items-center justify-center hover:bg-light-surface-container-high';
+          });
+          btn.setAttribute('aria-selected', 'true');
+          btn.className = 'timer-preset min-h-[48px] rounded-full bg-accent text-on-accent font-label text-label-lg inline-flex items-center justify-center';
+          var mins = btn.getAttribute('data-mins');
+          display.textContent = (mins.length === 1 ? '0' + mins : mins) + ':00';
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
