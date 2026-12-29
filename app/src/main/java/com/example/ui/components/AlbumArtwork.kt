@@ -1,17 +1,12 @@
 package com.example.ui.components
 
 import android.net.Uri
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -114,103 +109,61 @@ private fun LocalAudioPlaceholderArtwork(
 fun HeroAlbumArtwork(
     albumArtUri: String?,
     contentDescription: String,
-    isVinylMode: Boolean,
     isPlaying: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fadeTargetColor: Color = ShurDesign.colors.surface
 ) {
-    val colors = ShurDesign.colors
-    val shapes = ShurDesign.spec.shapes
+    val artScale by animateFloatAsState(
+        targetValue = if (isPlaying) 1.03f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = 0.85f,
+            stiffness = 180f
+        ),
+        label = "cover_art_scale"
+    )
 
-    if (!isVinylMode) {
-        Box(
-            modifier = modifier
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(shapes.largeRadiusDp.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.outlineVariant, RoundedCornerShape(shapes.largeRadiusDp.dp))
-        ) {
-            AlbumArtworkImage(
-                albumArtUri = albumArtUri,
-                contentDescription = contentDescription,
-                isHero = true,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
-    } else {
-        val infiniteTransition = rememberInfiniteTransition(label = "vinyl_spin")
-        val angle by infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 16000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "vinyl_angle"
+    Box(
+        modifier = modifier
+            .clip(androidx.compose.ui.graphics.RectangleShape)
+            .background(ShurDesign.colors.surfaceContainerHigh)
+    ) {
+        AlbumArtworkImage(
+            albumArtUri = albumArtUri,
+            contentDescription = contentDescription,
+            isHero = true,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = artScale
+                    scaleY = artScale
+                }
         )
-        val rotation = if (isPlaying) angle else 0f
 
+        // Subtle top scrim so floating overlay controls stay readable on any cover art.
         Box(
-            modifier = modifier
-                .aspectRatio(1f)
-                .clip(RoundedCornerShape(shapes.largeRadiusDp.dp))
-                .background(colors.surfaceContainer)
-                .border(1.dp, colors.outlineVariant, RoundedCornerShape(shapes.largeRadiusDp.dp))
-                .padding(14.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(colors.onSurface)
-                    .border(2.dp, colors.outlineVariant, CircleShape)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val maxR = size.minDimension / 2f
-                    for (factor in listOf(0.96f, 0.88f, 0.80f)) {
-                        drawCircle(
-                            color = colors.surface.copy(alpha = 0.14f),
-                            radius = maxR * factor,
-                            center = center,
-                            style = Stroke(width = 1.5f)
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .border(1.dp, colors.outline, CircleShape)
-                        .padding(10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer { rotationZ = rotation }
-                            .clip(CircleShape)
-                            .border(2.dp, colors.accent, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        AlbumArtworkImage(
-                            albumArtUri = albumArtUri,
-                            contentDescription = contentDescription,
-                            isHero = true,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(colors.surface)
-                                .border(2.dp, colors.onSurface, CircleShape)
-                        )
-                    }
-                }
-            }
-        }
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    brush = Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.34f),
+                        0.28f to Color.Black.copy(alpha = 0.08f),
+                        0.45f to Color.Transparent
+                    )
+                )
+        )
+
+        // Seamless bottom fade melting edge-to-edge art into the warm surface background.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    brush = Brush.verticalGradient(
+                        0.52f to Color.Transparent,
+                        0.82f to fadeTargetColor.copy(alpha = 0.72f),
+                        1.0f to fadeTargetColor
+                    )
+                )
+        )
     }
 }
 

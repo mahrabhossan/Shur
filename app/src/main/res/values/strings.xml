@@ -144,10 +144,10 @@
     <!-- Now Playing -->
     <string name="now_playing_context_minimal">Playing from device</string>
     <string name="now_playing_mix_minimal">Local Library</string>
-    <string name="now_playing_context_retro">SIDE A · 33 RPM</string>
-    <string name="now_playing_mix_retro">Local Vinyl</string>
+    <string name="now_playing_context_retro">Playing from device</string>
+    <string name="now_playing_mix_retro">Local Library</string>
     <string name="now_playing_badge_minimal">Offline · Media3</string>
-    <string name="now_playing_badge_retro">ANALOG · OFFLINE</string>
+    <string name="now_playing_badge_retro">Offline · Media3</string>
     <string name="now_playing_empty_title">Nothing playing</string>
     <string name="now_playing_empty_body">Pick a song from your Library to start listening.</string>
     <string name="now_playing_go_library">Open library</string>

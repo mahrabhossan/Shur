@@ -1,25 +1,39 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -27,8 +41,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -40,28 +54,43 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.example.R
 import com.example.core.state.FocusTimerState
 import com.example.core.state.PlaybackState
@@ -73,7 +102,6 @@ import com.example.ui.components.HeroAlbumArtwork
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NowPlayingScreen(
     playbackState: PlaybackState,
@@ -95,6 +123,7 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onCollapse)
+    ImmersiveNavigationBarEffect()
 
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
@@ -102,12 +131,21 @@ fun NowPlayingScreen(
     val track = playbackState.currentTrack
     var showQueueSheet by remember { mutableStateOf(false) }
 
+    val topSafeInsets = WindowInsets.statusBars.union(
+        WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    )
+    val bottomSafeInsets = WindowInsets.navigationBars.union(
+        WindowInsets.displayCutout.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+    )
+
     if (track == null) {
         Column(
             modifier = modifier
                 .fillMaxSize()
                 .background(colors.surface)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .windowInsetsPadding(topSafeInsets)
+                .windowInsetsPadding(bottomSafeInsets)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
@@ -115,7 +153,7 @@ fun NowPlayingScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 540.dp),
+                    .widthIn(max = 560.dp),
                 horizontalArrangement = Arrangement.Start
             ) {
                 Box(
@@ -139,14 +177,15 @@ fun NowPlayingScreen(
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.widthIn(max = 360.dp)
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .padding(vertical = 32.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .size(72.dp)
                         .clip(CircleShape)
-                        .background(colors.surfaceContainer)
-                        .border(1.dp, colors.outlineVariant, CircleShape),
+                        .background(colors.surfaceContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -158,7 +197,7 @@ fun NowPlayingScreen(
                 }
                 Text(
                     text = stringResource(R.string.now_playing_empty_title).asShurHeadline(spec),
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.onSurface,
                     textAlign = TextAlign.Center
                 )
@@ -181,421 +220,388 @@ fun NowPlayingScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.now_playing_go_library),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onAccent
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = colors.onAccent,
+                        maxLines = 1
                     )
                 }
             }
 
-            Box(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(24.dp))
         }
         return
     }
 
     val isBookmarked = playbackState.isInCalmQueue(track.id)
-
     val playInteraction = remember { MutableInteractionSource() }
     val isPlayPressed by playInteraction.collectIsPressedAsState()
     val playScale by animateFloatAsState(
-        targetValue = if (isPlayPressed) 0.94f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+        targetValue = if (isPlayPressed) 0.93f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 420f),
         label = "play_press_scale"
     )
 
-    Column(
+    val contextLabel = track.folder.takeIf { it.isNotBlank() && it != "Music" }
+        ?: stringResource(R.string.now_playing_mix_minimal)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(colors.surface)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Top Contextual Bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 540.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceContainer)
-                    .then(
-                        if (spec.flags.outlinedControls) {
-                            Modifier.border(1.dp, colors.outlineVariant, CircleShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable(onClick = onCollapse)
-                    .testTag("now_playing_collapse_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.KeyboardArrowDown,
-                    contentDescription = stringResource(R.string.now_playing_collapse_desc),
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = stringResource(
-                        if (spec.flags.monoSubtitles) R.string.now_playing_context_retro
-                        else R.string.now_playing_context_minimal
-                    ),
-                    style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant
-                )
-                Text(
-                    text = stringResource(
-                        if (spec.flags.isRetro) R.string.now_playing_mix_retro
-                        else R.string.now_playing_mix_minimal
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.onSurface
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .background(colors.surfaceContainer)
-                    .then(
-                        if (spec.flags.outlinedControls) {
-                            Modifier.border(1.dp, colors.outlineVariant, CircleShape)
-                        } else {
-                            Modifier
-                        }
-                    )
-                    .clickable { showQueueSheet = true }
-                    .testTag("now_playing_queue_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
-                    contentDescription = stringResource(R.string.now_playing_queue_desc),
-                    tint = colors.onSurface,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
+        val isCompactHeight = maxHeight < 700.dp
+        val isShortLandscape = maxWidth > maxHeight && maxHeight < 520.dp
+        val artHeight = when {
+            isShortLandscape -> (maxHeight * 0.48f).coerceAtLeast(180.dp)
+            isCompactHeight -> minOf(maxWidth * 0.92f, maxHeight * 0.43f)
+            else -> minOf(maxWidth * 0.98f, maxHeight * 0.50f)
         }
+        val playButtonSize = if (isCompactHeight) 64.dp else 72.dp
+        val skipButtonSize = if (isCompactHeight) 48.dp else 54.dp
+        val sectionSpacing = if (isCompactHeight) 14.dp else 22.dp
+        val titleFontSize = if (isCompactHeight) 28.sp else 33.sp
+        val titleLineHeight = if (isCompactHeight) 32.sp else 37.sp
 
-        // Hero Artwork + Track Meta + Progress + Controls
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 540.dp)
-                .padding(vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            HeroAlbumArtwork(
-                albumArtUri = track.albumArtUri,
-                contentDescription = "${track.title} by ${track.artist} cover art",
-                isVinylMode = spec.flags.vinylArtwork,
-                isPlaying = playbackState.isPlaying,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            // Title & Bookmark
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+            // Full-bleed edge-to-edge cover art (no box frame, melts into surface below)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(artHeight)
             ) {
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = track.title.asShurHeadline(spec),
-                        style = MaterialTheme.typography.displayLarge,
-                        color = colors.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = track.subtitle(isRetro = spec.flags.isRetro, showAlbum = true),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                HeroAlbumArtwork(
+                    albumArtUri = track.albumArtUri,
+                    contentDescription = "${track.title} by ${track.artist} cover art",
+                    isPlaying = playbackState.isPlaying,
+                    fadeTargetColor = colors.surface,
+                    modifier = Modifier.fillMaxSize()
+                )
 
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceContainer)
-                        .then(
-                            if (spec.flags.outlinedControls) {
-                                Modifier.border(1.dp, colors.outlineVariant, CircleShape)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clickable { onToggleBookmark(track.id) }
-                        .testTag("now_playing_bookmark_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                        contentDescription = stringResource(R.string.now_playing_bookmark_desc),
-                        tint = if (isBookmarked) colors.accent else colors.onSurface,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            // Progress Bar
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Slider(
-                    value = playbackState.progressFraction,
-                    onValueChange = onSeekToFraction,
-                    colors = SliderDefaults.colors(
-                        thumbColor = colors.accent,
-                        activeTrackColor = colors.accent,
-                        inactiveTrackColor = colors.surfaceContainerHighest
-                    ),
+                // Floating top bar over translucent scrim
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("now_playing_seekbar")
-                )
+                        .windowInsetsPadding(topSafeInsets)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OverlayIconButton(
+                        icon = Icons.Filled.KeyboardArrowDown,
+                        contentDescription = stringResource(R.string.now_playing_collapse_desc),
+                        onClick = onCollapse,
+                        testTag = "now_playing_collapse_button"
+                    )
+
+                    Text(
+                        text = contextLabel.uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp
+                        ),
+                        color = Color.White.copy(alpha = 0.92f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 12.dp)
+                    )
+
+                    OverlayIconButton(
+                        icon = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = stringResource(R.string.now_playing_queue_desc),
+                        onClick = { showQueueSheet = true },
+                        testTag = "now_playing_queue_button"
+                    )
+                }
+            }
+
+            // Main controls & track details
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 560.dp)
+                    .windowInsetsPadding(bottomSafeInsets)
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 4.dp, bottom = if (isCompactHeight) 16.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(sectionSpacing)
+            ) {
+                // Title, Artist & Bookmark
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = TimeFormatter.formatDuration(
-                            playbackState.positionSeconds,
-                            zeroPadMinutes = spec.flags.zeroPaddedTime
-                        ),
-                        style = type.monoMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                    Text(
-                        text = TimeFormatter.formatDuration(
-                            playbackState.activeDurationSeconds,
-                            zeroPadMinutes = spec.flags.zeroPaddedTime
-                        ),
-                        style = type.monoMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Transport Controls
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onToggleShuffle,
-                    modifier = Modifier.testTag("now_playing_shuffle_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Shuffle,
-                        contentDescription = stringResource(R.string.now_playing_shuffle_desc),
-                        tint = if (playbackState.shuffleEnabled) colors.accent else colors.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceContainer)
-                        .then(
-                            if (spec.flags.outlinedControls) {
-                                Modifier.border(1.dp, colors.outlineVariant, CircleShape)
-                            } else {
-                                Modifier
-                            }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = track.title.asShurHeadline(spec),
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontSize = titleFontSize,
+                                lineHeight = titleLineHeight,
+                                letterSpacing = (-0.6).sp
+                            ),
+                            color = colors.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        .clickable(onClick = onPrevious)
-                        .testTag("now_playing_prev_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
-                        contentDescription = stringResource(R.string.now_playing_prev_desc),
-                        tint = colors.onSurface,
-                        modifier = Modifier.size(28.dp)
-                    )
+                        Text(
+                            text = track.subtitle(isRetro = false, showAlbum = true),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isBookmarked) colors.accentContainer else colors.surfaceContainer
+                            )
+                            .clickable { onToggleBookmark(track.id) }
+                            .testTag("now_playing_bookmark_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = stringResource(R.string.now_playing_bookmark_desc),
+                            tint = if (isBookmarked) colors.accent else colors.onSurface,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .graphicsLayer {
-                            scaleX = playScale
-                            scaleY = playScale
+                // Slim Seek Bar & Timecodes
+                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+                    SlimSeekBar(
+                        progress = playbackState.progressFraction,
+                        onSeek = onSeekToFraction,
+                        activeColor = colors.accent,
+                        inactiveColor = colors.surfaceContainerHighest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("now_playing_seekbar")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = TimeFormatter.formatDuration(
+                                playbackState.positionSeconds,
+                                zeroPadMinutes = spec.flags.zeroPaddedTime
+                            ),
+                            style = type.monoMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurfaceVariant
+                        )
+                        Text(
+                            text = TimeFormatter.formatDuration(
+                                playbackState.activeDurationSeconds,
+                                zeroPadMinutes = spec.flags.zeroPaddedTime
+                            ),
+                            style = type.monoMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // Transport Controls
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = onToggleShuffle,
+                        modifier = Modifier.testTag("now_playing_shuffle_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Shuffle,
+                            contentDescription = stringResource(R.string.now_playing_shuffle_desc),
+                            tint = if (playbackState.shuffleEnabled) colors.accent else colors.onSurfaceVariant,
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(skipButtonSize)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainer)
+                            .clickable(onClick = onPrevious)
+                            .testTag("now_playing_prev_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipPrevious,
+                            contentDescription = stringResource(R.string.now_playing_prev_desc),
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(playButtonSize)
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            }
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                            .clickable(
+                                interactionSource = playInteraction,
+                                indication = null,
+                                onClick = onTogglePlayPause
+                            )
+                            .testTag("now_playing_play_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = stringResource(
+                                if (playbackState.isPlaying) R.string.now_playing_pause_desc
+                                else R.string.now_playing_play_desc
+                            ),
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(if (isCompactHeight) 32.dp else 36.dp)
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(skipButtonSize)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainer)
+                            .clickable(onClick = onNext)
+                            .testTag("now_playing_next_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = stringResource(R.string.now_playing_next_desc),
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onCycleRepeat,
+                        modifier = Modifier.testTag("now_playing_repeat_button")
+                    ) {
+                        Icon(
+                            imageVector = if (playbackState.repeatMode == RepeatMode.ONE) {
+                                Icons.Filled.RepeatOne
+                            } else {
+                                Icons.Filled.Repeat
+                            },
+                            contentDescription = stringResource(R.string.now_playing_repeat_desc),
+                            tint = if (playbackState.repeatMode == RepeatMode.OFF) {
+                                colors.onSurfaceVariant
+                            } else {
+                                colors.accent
+                            },
+                            modifier = Modifier.size(23.dp)
+                        )
+                    }
+                }
+
+                // Bottom Utility Actions (Play similar + Focus pill + Audio info)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .clickable { onPlaySimilar(track.id) }
+                                .padding(horizontal = 16.dp)
+                                .testTag("now_playing_play_similar_button"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.GraphicEq,
+                                contentDescription = null,
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.now_playing_play_similar),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = colors.onAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        .clip(CircleShape)
-                        .background(colors.accent)
-                        .clickable(
-                            interactionSource = playInteraction,
-                            indication = null,
-                            onClick = onTogglePlayPause
-                        )
-                        .testTag("now_playing_play_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(
-                            if (playbackState.isPlaying) R.string.now_playing_pause_desc
-                            else R.string.now_playing_play_desc
-                        ),
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(36.dp)
-                    )
-                }
 
-                Box(
-                    modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceContainer)
-                        .then(
-                            if (spec.flags.outlinedControls) {
-                                Modifier.border(1.dp, colors.outlineVariant, CircleShape)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clickable(onClick = onNext)
-                        .testTag("now_playing_next_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
-                        contentDescription = stringResource(R.string.now_playing_next_desc),
-                        tint = colors.onSurface,
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainer)
+                                .then(
+                                    if (spec.flags.outlinedControls) {
+                                        Modifier.border(1.dp, colors.outlineVariant, CircleShape)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable(onClick = onOpenFocus)
+                                .padding(horizontal = 14.dp)
+                                .testTag("now_playing_focus_pill"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Timer,
+                                contentDescription = null,
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = stringResource(R.string.now_playing_focus_pill, focusTimerState.formattedRemaining),
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = colors.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                    }
 
-                IconButton(
-                    onClick = onCycleRepeat,
-                    modifier = Modifier.testTag("now_playing_repeat_button")
-                ) {
-                    Icon(
-                        imageVector = if (playbackState.repeatMode == RepeatMode.ONE) {
-                            Icons.Filled.RepeatOne
-                        } else {
-                            Icons.Filled.Repeat
-                        },
-                        contentDescription = stringResource(R.string.now_playing_repeat_desc),
-                        tint = if (playbackState.repeatMode == RepeatMode.OFF) {
-                            colors.onSurfaceVariant
-                        } else {
-                            colors.accent
-                        },
-                        modifier = Modifier.size(24.dp)
+                    Text(
+                        text = currentTrackFeatures?.summary() ?: stringResource(R.string.now_playing_badge_minimal),
+                        style = type.monoMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("now_playing_audio_features_badge")
                     )
                 }
             }
-        }
-
-        // Bottom Utility Row
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = 540.dp)
-        ) {
-            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent)
-                        .clickable { onPlaySimilar(track.id) }
-                        .padding(horizontal = 14.dp)
-                        .testTag("now_playing_play_similar_button"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
-                        contentDescription = null,
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.now_playing_play_similar),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onAccent,
-                        maxLines = 1
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(CircleShape)
-                        .background(colors.surfaceContainer)
-                        .then(
-                            if (spec.flags.outlinedControls) {
-                                Modifier.border(1.dp, colors.outlineVariant, CircleShape)
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .clickable(onClick = onOpenFocus)
-                        .padding(horizontal = 14.dp)
-                        .testTag("now_playing_focus_pill"),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Timer,
-                        contentDescription = null,
-                        tint = colors.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = stringResource(R.string.now_playing_focus_pill, focusTimerState.formattedRemaining),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurface,
-                        maxLines = 1
-                    )
-                }
-            }
-            Text(
-                text = currentTrackFeatures?.summary() ?: stringResource(
-                    if (spec.flags.isRetro) R.string.now_playing_badge_retro
-                    else R.string.now_playing_badge_minimal
-                ),
-                style = type.monoMedium,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .padding(top = 8.dp)
-                    .testTag("now_playing_audio_features_badge")
-            )
         }
     }
 
@@ -610,4 +616,165 @@ fun NowPlayingScreen(
             onDismiss = { showQueueSheet = false }
         )
     }
+}
+
+@Composable
+private fun OverlayIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.36f))
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(23.dp)
+        )
+    }
+}
+
+/**
+ * Slim modern seek bar with a 3dp rounded track and tactile handle that expands
+ * slightly while scrubbing, while reserving a full 48dp accessible touch height.
+ */
+@Composable
+private fun SlimSeekBar(
+    progress: Float,
+    onSeek: (Float) -> Unit,
+    activeColor: Color,
+    inactiveColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val clampedProgress = progress.coerceIn(0f, 1f)
+    var isDragging by remember { mutableStateOf(false) }
+    var dragProgress by remember { mutableFloatStateOf(clampedProgress) }
+    var barWidthPx by remember { mutableFloatStateOf(1f) }
+    val latestOnSeek by rememberUpdatedState(onSeek)
+
+    val displayedProgress = if (isDragging) dragProgress else clampedProgress
+    val trackHeight by animateDpAsState(
+        targetValue = if (isDragging) 5.dp else 3.dp,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 450f),
+        label = "seek_track_height"
+    )
+    val thumbRadius by animateDpAsState(
+        targetValue = if (isDragging) 7.dp else 5.dp,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = 450f),
+        label = "seek_thumb_radius"
+    )
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .onSizeChanged { size -> barWidthPx = size.width.coerceAtLeast(1).toFloat() }
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo(displayedProgress, 0f..1f)
+                setProgress { target ->
+                    latestOnSeek(target.coerceIn(0f, 1f))
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val fraction = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                    latestOnSeek(fraction)
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        dragProgress = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        latestOnSeek(dragProgress)
+                        isDragging = false
+                    },
+                    onDragCancel = {
+                        isDragging = false
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        dragProgress = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(20.dp)
+        ) {
+            val trackHeightPx = trackHeight.toPx()
+            val radiusPx = trackHeightPx / 2f
+            val thumbRadiusPx = thumbRadius.toPx()
+            val centerY = size.height / 2f
+            val trackTop = centerY - trackHeightPx / 2f
+            val usableWidth = (size.width - thumbRadiusPx * 2f).coerceAtLeast(1f)
+            val thumbX = thumbRadiusPx + usableWidth * displayedProgress
+
+            // Inactive background track
+            drawRoundRect(
+                color = inactiveColor,
+                topLeft = Offset(0f, trackTop),
+                size = Size(size.width, trackHeightPx),
+                cornerRadius = CornerRadius(radiusPx, radiusPx)
+            )
+
+            // Active elapsed track
+            drawRoundRect(
+                color = activeColor,
+                topLeft = Offset(0f, trackTop),
+                size = Size(thumbX.coerceIn(0f, size.width), trackHeightPx),
+                cornerRadius = CornerRadius(radiusPx, radiusPx)
+            )
+
+            // Crisp dot thumb
+            drawCircle(
+                color = activeColor,
+                radius = thumbRadiusPx,
+                center = Offset(thumbX, centerY)
+            )
+        }
+    }
+}
+
+/**
+ * Hides the system navigation bar while Now Playing is visible, revealing it
+ * transiently when the user swipes from the edge. Restores previous state on exit.
+ */
+@Composable
+private fun ImmersiveNavigationBarEffect() {
+    val view = LocalView.current
+    val isEditMode = view.isInEditMode
+    DisposableEffect(view, isEditMode) {
+        if (isEditMode) return@DisposableEffect onDispose {}
+        val window = view.context.findActivity()?.window ?: return@DisposableEffect onDispose {}
+        val controller = WindowCompat.getInsetsController(window, view)
+        val previousBehavior = controller.systemBarsBehavior
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.navigationBars())
+        onDispose {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+            controller.systemBarsBehavior = previousBehavior
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
