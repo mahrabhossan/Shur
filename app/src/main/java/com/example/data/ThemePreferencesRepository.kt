@@ -10,6 +10,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.model.CustomThemeJsonEngine
 import com.example.core.model.CustomThemeValidationResult
 import com.example.core.model.GeneratedThemeDraft
+import com.example.core.model.ShurPresets
+import com.example.core.model.ShurStyleId
 import com.example.core.model.ShurThemeId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -22,6 +24,8 @@ private val Context.shurThemeDataStore: DataStore<Preferences> by preferencesDat
 )
 
 data class SavedThemePreferences(
+    val selectedStyleId: ShurStyleId = ShurStyleId.WARM_PAPER,
+    val selectedPresetId: String = ShurPresets.defaultPresetIdForStyle(ShurStyleId.WARM_PAPER),
     val selectedThemeId: ShurThemeId = ShurThemeId.MINIMAL,
     val selectedSavedCustomId: String? = null,
     val savedCustomThemes: List<GeneratedThemeDraft> = emptyList(),
@@ -32,6 +36,8 @@ data class SavedThemePreferences(
 class ThemePreferencesRepository(private val context: Context) {
 
     private object Keys {
+        val SELECTED_STYLE_ID = stringPreferencesKey("selected_style_id")
+        val SELECTED_PRESET_ID = stringPreferencesKey("selected_preset_id")
         val SELECTED_THEME_ID = stringPreferencesKey("selected_theme_id")
         val SELECTED_SAVED_CUSTOM_ID = stringPreferencesKey("selected_saved_custom_id")
         val SAVED_CUSTOM_THEME_JSONS = stringSetPreferencesKey("saved_custom_theme_jsons")
@@ -50,8 +56,22 @@ class ThemePreferencesRepository(private val context: Context) {
             }
             .sortedBy { it.name.lowercase() }
 
+        val legacyThemeId = ShurThemeId.fromStorageKey(prefs[Keys.SELECTED_THEME_ID])
+        val savedStyleRaw = prefs[Keys.SELECTED_STYLE_ID]
+        val (resolvedStyle, resolvedPreset) = if (savedStyleRaw != null) {
+            val style = ShurStyleId.fromStorageKey(savedStyleRaw)
+            val preset = prefs[Keys.SELECTED_PRESET_ID]
+                ?.takeIf { candidate -> ShurPresets.presetsForStyle(style).any { it.id == candidate } }
+                ?: ShurPresets.defaultPresetIdForStyle(style)
+            style to preset
+        } else {
+            ShurPresets.defaultStyleAndPresetForLegacyId(legacyThemeId)
+        }
+
         SavedThemePreferences(
-            selectedThemeId = ShurThemeId.fromStorageKey(prefs[Keys.SELECTED_THEME_ID]),
+            selectedStyleId = resolvedStyle,
+            selectedPresetId = resolvedPreset,
+            selectedThemeId = legacyThemeId,
             selectedSavedCustomId = prefs[Keys.SELECTED_SAVED_CUSTOM_ID],
             savedCustomThemes = decodedDrafts,
             customThemePrompt = prefs[Keys.CUSTOM_THEME_PROMPT].orEmpty(),
@@ -59,30 +79,54 @@ class ThemePreferencesRepository(private val context: Context) {
         )
     }.flowOn(Dispatchers.Default)
 
-    suspend fun saveThemeId(themeId: ShurThemeId) = withContext(Dispatchers.IO) {
+    suspend fun saveStyleAndPreset(styleId: ShurStyleId, presetId: String) = withContext(Dispatchers.IO) {
+        val validPreset = ShurPresets.presetsForStyle(styleId).firstOrNull { it.id == presetId }
+            ?: ShurPresets.presetsForStyle(styleId).first()
         context.shurThemeDataStore.edit { prefs ->
-            prefs[Keys.SELECTED_THEME_ID] = themeId.storageKey
+            prefs[Keys.SELECTED_STYLE_ID] = styleId.storageKey
+            prefs[Keys.SELECTED_PRESET_ID] = validPreset.id
+            prefs[Keys.SELECTED_THEME_ID] = ShurPresets.legacyThemeIdForStyleAndPreset(styleId, validPreset.isDark).storageKey
+            prefs.remove(Keys.SELECTED_SAVED_CUSTOM_ID)
         }
     }
 
-    suspend fun selectSavedCustomTheme(customThemeId: String) = withContext(Dispatchers.IO) {
+    suspend fun saveThemeId(themeId: ShurThemeId) = withContext(Dispatchers.IO) {
+        val (styleId, presetId) = ShurPresets.defaultStyleAndPresetForLegacyId(themeId)
+        context.shurThemeDataStore.edit { prefs ->
+            prefs[Keys.SELECTED_THEME_ID] = themeId.storageKey
+            if (themeId != ShurThemeId.CUSTOM) {
+                prefs[Keys.SELECTED_STYLE_ID] = styleId.storageKey
+                prefs[Keys.SELECTED_PRESET_ID] = presetId
+                prefs.remove(Keys.SELECTED_SAVED_CUSTOM_ID)
+            }
+        }
+    }
+
+    suspend fun selectSavedCustomTheme(customThemeId: String, styleId: ShurStyleId) = withContext(Dispatchers.IO) {
         context.shurThemeDataStore.edit { prefs ->
             prefs[Keys.SELECTED_SAVED_CUSTOM_ID] = customThemeId
+            prefs[Keys.SELECTED_STYLE_ID] = styleId.storageKey
             prefs[Keys.SELECTED_THEME_ID] = ShurThemeId.CUSTOM.storageKey
         }
     }
 
-    suspend fun saveValidatedCustomTheme(draft: GeneratedThemeDraft, prompt: String) = withContext(Dispatchers.IO) {
-        val serialized = CustomThemeJsonEngine.serializeDraft(draft)
+    suspend fun saveValidatedCustomTheme(
+        draft: GeneratedThemeDraft,
+        prompt: String,
+        styleId: ShurStyleId
+    ) = withContext(Dispatchers.IO) {
+        val taggedDraft = draft.copy(styleId = styleId)
+        val serialized = CustomThemeJsonEngine.serializeDraft(taggedDraft)
         context.shurThemeDataStore.edit { prefs ->
             val current = prefs[Keys.SAVED_CUSTOM_THEME_JSONS].orEmpty()
                 .filterNot { existingJson ->
                     val parsed = CustomThemeJsonEngine.validateAndBuild(existingJson)
-                    parsed is CustomThemeValidationResult.Valid && parsed.draft.id == draft.id
+                    parsed is CustomThemeValidationResult.Valid && parsed.draft.id == taggedDraft.id
                 }
                 .toSet()
             prefs[Keys.SAVED_CUSTOM_THEME_JSONS] = current + serialized
-            prefs[Keys.SELECTED_SAVED_CUSTOM_ID] = draft.id
+            prefs[Keys.SELECTED_SAVED_CUSTOM_ID] = taggedDraft.id
+            prefs[Keys.SELECTED_STYLE_ID] = styleId.storageKey
             prefs[Keys.CUSTOM_THEME_PROMPT] = prompt.trim()
             prefs[Keys.SELECTED_THEME_ID] = ShurThemeId.CUSTOM.storageKey
         }
@@ -100,7 +144,13 @@ class ThemePreferencesRepository(private val context: Context) {
             if (prefs[Keys.SELECTED_SAVED_CUSTOM_ID] == customThemeId) {
                 prefs.remove(Keys.SELECTED_SAVED_CUSTOM_ID)
                 if (prefs[Keys.SELECTED_THEME_ID] == ShurThemeId.CUSTOM.storageKey) {
-                    prefs[Keys.SELECTED_THEME_ID] = ShurThemeId.MINIMAL.storageKey
+                    val currentStyle = ShurStyleId.fromStorageKey(prefs[Keys.SELECTED_STYLE_ID])
+                    val defaultPreset = ShurPresets.presetsForStyle(currentStyle).first()
+                    prefs[Keys.SELECTED_PRESET_ID] = defaultPreset.id
+                    prefs[Keys.SELECTED_THEME_ID] = ShurPresets.legacyThemeIdForStyleAndPreset(
+                        currentStyle,
+                        defaultPreset.isDark
+                    ).storageKey
                 }
             }
         }

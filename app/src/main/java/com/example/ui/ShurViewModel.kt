@@ -29,7 +29,9 @@ import com.example.ai.ThemeGeneratorRepository
 import com.example.core.model.CustomThemeJsonEngine
 import com.example.core.model.CustomThemeValidationResult
 import com.example.core.model.GeneratedThemeDraft
+import com.example.core.model.ShurColorPresetSpec
 import com.example.core.model.ShurPresets
+import com.example.core.model.ShurStyleId
 import com.example.core.model.ShurThemeId
 import com.example.core.model.ShurThemeSpec
 import com.example.core.model.ThemeContrastReport
@@ -136,17 +138,28 @@ sealed interface ThemeGenerationUiState {
 }
 
 data class ThemeUiState(
+    val selectedStyleId: ShurStyleId = ShurStyleId.WARM_PAPER,
+    val selectedPresetId: String = ShurPresets.defaultPresetIdForStyle(ShurStyleId.WARM_PAPER),
+    val availablePresets: List<ShurColorPresetSpec> = ShurPresets.WarmPaperPresets,
     val selectedThemeId: ShurThemeId = ShurThemeId.MINIMAL,
     val selectedSavedCustomId: String? = null,
     val savedCustomThemes: List<GeneratedThemeDraft> = emptyList(),
     val customThemePrompt: String = "",
     val customTheme: ShurThemeSpec? = null,
     val currentHourOfDay: Int = 12,
-    val activeSpec: ShurThemeSpec = ShurPresets.Minimal,
+    val activeSpec: ShurThemeSpec = ShurPresets.resolveStyledTheme(
+        ShurStyleId.WARM_PAPER,
+        ShurPresets.defaultPresetIdForStyle(ShurStyleId.WARM_PAPER)
+    ),
     val generationState: ThemeGenerationUiState = ThemeGenerationUiState.Idle
 ) {
     val isAutoDaytime: Boolean
         get() = ShurPresets.isDaytime(currentHourOfDay)
+
+    val customThemesForSelectedStyle: List<GeneratedThemeDraft>
+        get() = savedCustomThemes.filter { draft ->
+            (draft.styleId ?: ShurStyleId.WARM_PAPER) == selectedStyleId
+        }
 }
 
 fun requiredAudioPermission(): String =
@@ -175,19 +188,21 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         _themeGenerationState
     ) { saved, hour, genState ->
         val activeDraft = saved.savedCustomThemes.firstOrNull { it.id == saved.selectedSavedCustomId }
-            ?: saved.savedCustomThemes.firstOrNull()
-        val customSpec = activeDraft?.let { CustomThemeJsonEngine.buildThemeSpec(it) }
-            ?: if (saved.customThemePrompt.isNotBlank()) {
-                ShurPresets.parseCustomThemePrompt(saved.customThemePrompt)
-            } else {
-                null
-            }
-        val resolved = ShurPresets.resolveEffectiveTheme(
-            selectedId = saved.selectedThemeId,
-            hourOfDay = hour,
-            customTheme = customSpec
-        )
+        val customSpec = activeDraft?.let { draft ->
+            val rawCustom = CustomThemeJsonEngine.buildThemeSpec(draft)
+            val draftStyle = draft.styleId ?: saved.selectedStyleId
+            ShurPresets.applyStyleToCustomTheme(rawCustom, draftStyle)
+        }
+        val availablePresets = ShurPresets.presetsForStyle(saved.selectedStyleId)
+        val resolved = if (saved.selectedThemeId == ShurThemeId.CUSTOM && customSpec != null) {
+            customSpec
+        } else {
+            ShurPresets.resolveStyledTheme(saved.selectedStyleId, saved.selectedPresetId)
+        }
         ThemeUiState(
+            selectedStyleId = saved.selectedStyleId,
+            selectedPresetId = saved.selectedPresetId,
+            availablePresets = availablePresets,
             selectedThemeId = saved.selectedThemeId,
             selectedSavedCustomId = activeDraft?.id,
             savedCustomThemes = saved.savedCustomThemes,
@@ -203,7 +218,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = ThemeUiState(
                 currentHourOfDay = _currentHour.value,
-                activeSpec = ShurPresets.resolveEffectiveTheme(ShurThemeId.MINIMAL, _currentHour.value, null)
+                activeSpec = ShurPresets.resolveStyledTheme(
+                    ShurStyleId.WARM_PAPER,
+                    ShurPresets.defaultPresetIdForStyle(ShurStyleId.WARM_PAPER)
+                )
             )
         )
 
@@ -2396,6 +2414,20 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Theme actions (saved locally via DataStore)
+    fun selectStyle(styleId: ShurStyleId) {
+        viewModelScope.launch {
+            val defaultPreset = ShurPresets.defaultPresetIdForStyle(styleId)
+            themeRepository.saveStyleAndPreset(styleId, defaultPreset)
+        }
+    }
+
+    fun selectPreset(presetId: String) {
+        viewModelScope.launch {
+            val currentStyle = themeRepository.preferences.first().selectedStyleId
+            themeRepository.saveStyleAndPreset(currentStyle, presetId)
+        }
+    }
+
     fun selectTheme(themeId: ShurThemeId) {
         viewModelScope.launch {
             themeRepository.saveThemeId(themeId)
@@ -2404,7 +2436,7 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Generates a theme JSON via Gemini (Firebase AI Logic), validates colours/font/radius/contrast,
-     * and opens a live preview before saving offline. Rejects low text contrast honestly.
+     * and opens a live preview styled under the currently selected theme style before saving offline.
      */
     fun generateCustomThemeWithGemini(prompt: String) {
         if (_themeGenerationState.value is ThemeGenerationUiState.Loading) return
@@ -2419,6 +2451,7 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _themeGenerationState.value = ThemeGenerationUiState.Loading
             try {
+                val activeStyle = themeRepository.preferences.first().selectedStyleId
                 val rawJson = themeGenerator.generateThemeJson(cleanPrompt)
                 if (rawJson.isBlank()) {
                     _themeGenerationState.value = ThemeGenerationUiState.Error(
@@ -2432,9 +2465,11 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 when (validation) {
                     is CustomThemeValidationResult.Valid -> {
+                        val taggedDraft = validation.draft.copy(styleId = activeStyle)
+                        val styledSpec = ShurPresets.applyStyleToCustomTheme(validation.spec, activeStyle)
                         _themeGenerationState.value = ThemeGenerationUiState.Preview(
-                            draft = validation.draft,
-                            spec = validation.spec,
+                            draft = taggedDraft,
+                            spec = styledSpec,
                             contrast = validation.contrast,
                             rawJson = rawJson,
                             prompt = cleanPrompt
@@ -2471,7 +2506,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         isSavingCustomTheme = true
         viewModelScope.launch {
             try {
-                themeRepository.saveValidatedCustomTheme(preview.draft, preview.prompt)
+                val targetStyle = preview.draft.styleId ?: themeRepository.preferences.first().selectedStyleId
+                themeRepository.saveValidatedCustomTheme(preview.draft, preview.prompt, targetStyle)
                 _themeGenerationState.value = ThemeGenerationUiState.Idle
             } finally {
                 isSavingCustomTheme = false
@@ -2485,7 +2521,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     fun selectSavedCustomTheme(customThemeId: String) {
         viewModelScope.launch {
-            themeRepository.selectSavedCustomTheme(customThemeId)
+            val saved = themeRepository.preferences.first()
+            val draft = saved.savedCustomThemes.firstOrNull { it.id == customThemeId }
+            val styleId = draft?.styleId ?: saved.selectedStyleId
+            themeRepository.selectSavedCustomTheme(customThemeId, styleId)
         }
     }
 

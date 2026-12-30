@@ -20,6 +20,41 @@ enum class ShurThemeId(val storageKey: String) {
 }
 
 /**
+ * Level-1 theme styles controlling fonts, shapes, and card design.
+ */
+enum class ShurStyleId(
+    val storageKey: String,
+    val displayName: String,
+    val shortTag: String
+) {
+    DOT_MATRIX("dot_matrix", "Dot Matrix", "Dot-matrix & Doto"),
+    BOLD_POSTER("bold_poster", "Bold Poster", "Condensed & bold"),
+    RETRO_VINYL("retro_vinyl", "Retro Vinyl", "Cassette & vinyl"),
+    WARM_PAPER("warm_paper", "Warm Paper", "Flat daylight");
+
+    companion object {
+        fun fromStorageKey(key: String?): ShurStyleId =
+            entries.firstOrNull { it.storageKey == key } ?: WARM_PAPER
+
+        fun fromStorageKeyOrNull(key: String?): ShurStyleId? =
+            if (key.isNullOrBlank()) null else entries.firstOrNull { it.storageKey == key }
+    }
+}
+
+/**
+ * Level-2 color preset scoped to a specific [ShurStyleId].
+ * Controls colors and dark/light polarity while the style owns fonts, shapes, and card design.
+ */
+data class ShurColorPresetSpec(
+    val id: String,
+    val styleId: ShurStyleId,
+    val displayName: String,
+    val shortDescription: String,
+    val palette: ShurPalette,
+    val isDark: Boolean
+)
+
+/**
  * Pure Kotlin ARGB color palette (0xFFRRGGBB) independent of Compose Color.
  */
 data class ShurPalette(

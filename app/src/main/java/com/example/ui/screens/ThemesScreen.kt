@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -50,31 +50,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.model.CustomThemeJsonEngine
 import com.example.core.model.GeneratedThemeDraft
+import com.example.core.model.ShurColorPresetSpec
 import com.example.core.model.ShurPresets
+import com.example.core.model.ShurStyleId
 import com.example.core.model.ShurThemeId
-import com.example.core.model.ShurThemeSpec
 import com.example.core.model.ThemeContrastReport
 import com.example.ui.ThemeGenerationUiState
 import com.example.ui.ThemeUiState
 import com.example.ui.components.rememberThrottledAction
+import com.example.ui.theme.BarlowCondensedFamily
+import com.example.ui.theme.DotoFamily
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.ShurTheme
+import com.example.ui.theme.WixMadeforDisplayFamily
 import com.example.ui.theme.asShurHeadline
 import java.util.Locale
 
 @Composable
 fun ThemesScreen(
     themeState: ThemeUiState,
-    onSelectTheme: (ShurThemeId) -> Unit,
+    onSelectStyle: (ShurStyleId) -> Unit,
+    onSelectPreset: (String) -> Unit,
     onGenerateCustomTheme: (String) -> Unit,
     onSavePreviewedTheme: () -> Unit,
     onDiscardPreviewedTheme: () -> Unit,
@@ -85,6 +93,10 @@ fun ThemesScreen(
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
     val type = ShurDesign.type
+    val selectedStyle = themeState.selectedStyleId
+    val isCustomActive = themeState.selectedThemeId == ShurThemeId.CUSTOM &&
+        themeState.selectedSavedCustomId != null
+
     var promptText by remember(themeState.customThemePrompt) {
         mutableStateOf(themeState.customThemePrompt)
     }
@@ -94,15 +106,17 @@ fun ThemesScreen(
     val safeGenerate = rememberThrottledAction<String>(cooldownMs = 450L, onAction = onGenerateCustomTheme)
     val safeSavePreview = rememberThrottledAction(cooldownMs = 400L, onAction = onSavePreviewedTheme)
     val safeDiscardPreview = rememberThrottledAction(cooldownMs = 300L, onAction = onDiscardPreviewedTheme)
-    val safeSelectTheme = rememberThrottledAction<ShurThemeId>(cooldownMs = 250L, onAction = onSelectTheme)
-    val safeApplySaved = rememberThrottledAction<String>(cooldownMs = 250L, onAction = onSelectSavedCustomTheme)
+    val safeSelectStyle = rememberThrottledAction<ShurStyleId>(cooldownMs = 200L, onAction = onSelectStyle)
+    val safeSelectPreset = rememberThrottledAction<String>(cooldownMs = 180L, onAction = onSelectPreset)
+    val safeApplySaved = rememberThrottledAction<String>(cooldownMs = 220L, onAction = onSelectSavedCustomTheme)
     val safeDeleteSaved = rememberThrottledAction<String>(cooldownMs = 350L, onAction = onDeleteSavedCustomTheme)
 
+    val styleCustomThemes = themeState.customThemesForSelectedStyle
+
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(24.dp)
+        verticalArrangement = Arrangement.spacedBy(22.dp)
     ) {
         // Header
         item(key = "themes_header", contentType = "header") {
@@ -114,7 +128,7 @@ fun ThemesScreen(
                 )
                 Text(
                     text = stringResource(
-                        if (spec.flags.monoSubtitles) R.string.themes_subtitle_retro
+                        if (selectedStyle == ShurStyleId.RETRO_VINYL) R.string.themes_subtitle_retro
                         else R.string.themes_subtitle_minimal
                     ),
                     style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodyMedium,
@@ -123,38 +137,50 @@ fun ThemesScreen(
             }
         }
 
-        // Create Custom Theme Section (Gemini via Firebase AI Logic)
-        item {
+        // Create a theme (Gemini via Firebase AI Logic) — saved under selected style
+        item(key = "themes_create_card", contentType = "create_theme") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = stringResource(R.string.themes_create_label),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onSurface
-                    )
-                    Text(
-                        text = stringResource(R.string.themes_create_helper),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant
-                    )
-                    val inputBg = if (spec.flags.isRetro) colors.surfaceContainerLowest else colors.surfaceContainerLow
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.themes_create_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onSurface
+                        )
+                        Text(
+                            text = stringResource(R.string.themes_style_saved_under, selectedStyle.displayName),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant
+                        )
+                    }
+                    val inputBg = when {
+                        spec.flags.isDot -> colors.surfaceContainerLowest
+                        spec.flags.isRetro -> colors.surfaceContainerLowest
+                        else -> colors.surfaceContainerLow
+                    }
+                    val inputShape = if (spec.flags.isDot) CircleShape else RoundedCornerShape(12.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 64.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .heightIn(min = 54.dp)
+                            .clip(inputShape)
                             .background(inputBg)
-                            .border(1.dp, colors.outlineVariant, RoundedCornerShape(12.dp))
+                            .border(1.dp, colors.outlineVariant, inputShape)
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        contentAlignment = Alignment.TopStart
+                        contentAlignment = Alignment.CenterStart
                     ) {
                         if (promptText.isEmpty()) {
                             Text(
                                 text = stringResource(
-                                    when {
-                                        spec.flags.isRetro -> R.string.themes_create_hint_retro
-                                        spec.flags.isPoster -> R.string.themes_create_hint_poster
-                                        else -> R.string.themes_create_hint_minimal
+                                    when (selectedStyle) {
+                                        ShurStyleId.DOT_MATRIX -> R.string.themes_create_hint_dot
+                                        ShurStyleId.BOLD_POSTER -> R.string.themes_create_hint_poster
+                                        ShurStyleId.RETRO_VINYL -> R.string.themes_create_hint_retro
+                                        ShurStyleId.WARM_PAPER -> R.string.themes_create_hint_minimal
                                     }
                                 ),
                                 style = MaterialTheme.typography.bodyLarge,
@@ -220,99 +246,131 @@ fun ThemesScreen(
         }
 
         // Animated Error / Live Preview Card before saving
-        item(key = "theme_generation_feedback", contentType = "theme_feedback") {
-            AnimatedContent(
-                targetState = genState,
-                transitionSpec = {
-                    (fadeIn(tween(180)) + expandVertically(tween(180))) togetherWith
-                        (fadeOut(tween(140)) + shrinkVertically(tween(140)))
-                },
-                label = "theme_gen_feedback_transition"
-            ) { state ->
-                when (state) {
-                    is ThemeGenerationUiState.Error -> {
-                        var showRaw by remember(state.rawJson) { mutableStateOf(false) }
-                        val cardShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(cardShape)
-                                .background(colors.errorContainer)
-                                .border(1.dp, colors.error, cardShape)
-                                .padding(14.dp)
-                                .testTag("theme_generation_error_card"),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = colors.onErrorContainer,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Text(
-                                    text = stringResource(R.string.themes_rejected_title),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colors.onErrorContainer,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = safeDiscardPreview,
-                                    modifier = Modifier.testTag("theme_dismiss_error_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = stringResource(R.string.themes_discard),
-                                        tint = colors.onErrorContainer
-                                    )
-                                }
-                            }
-                            Text(
-                                text = state.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.onErrorContainer
+        if (genState !is ThemeGenerationUiState.Idle && genState !is ThemeGenerationUiState.Loading) {
+            item(key = "theme_generation_feedback", contentType = "theme_feedback") {
+                AnimatedContent(
+                    targetState = genState,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + expandVertically(tween(180))) togetherWith
+                            (fadeOut(tween(140)) + shrinkVertically(tween(140)))
+                    },
+                    label = "theme_gen_feedback_transition"
+                ) { state ->
+                    when (state) {
+                        is ThemeGenerationUiState.Error -> {
+                            ThemeGenerationErrorCard(
+                                state = state,
+                                onDismiss = safeDiscardPreview
                             )
-                            if (state.rawJson.isNotBlank()) {
-                                Text(
-                                    text = stringResource(
-                                        if (showRaw) R.string.themes_hide_json else R.string.themes_show_json
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.onErrorContainer,
-                                    modifier = Modifier
-                                        .heightIn(min = 36.dp)
-                                        .clickable { showRaw = !showRaw }
-                                        .padding(vertical = 6.dp)
-                                )
-                                if (showRaw) {
-                                    Text(
-                                        text = state.rawJson,
-                                        style = type.monoMedium,
-                                        color = colors.onErrorContainer
-                                    )
-                                }
-                            }
                         }
-                    }
 
-                    is ThemeGenerationUiState.Preview -> {
-                        ThemePreviewBeforeSaveCard(
-                            preview = state,
-                            onSave = safeSavePreview,
-                            onDiscard = safeDiscardPreview
-                        )
-                    }
+                        is ThemeGenerationUiState.Preview -> {
+                            ThemePreviewBeforeSaveCard(
+                                preview = state,
+                                onSave = safeSavePreview,
+                                onDiscard = safeDiscardPreview
+                            )
+                        }
 
-                    else -> Spacer(Modifier.height(0.dp))
+                        else -> Spacer(Modifier.height(0.dp))
+                    }
                 }
             }
         }
 
-        // Saved Custom Themes (Offline)
-        if (themeState.savedCustomThemes.isNotEmpty()) {
+        // Level 1: Main Styles (Dot Matrix, Bold Poster, Retro Vinyl, Warm Paper)
+        item(key = "themes_level1_styles", contentType = "styles_grid") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.themes_styles_section).asShurHeadline(spec),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StyleChoiceCard(
+                        styleId = ShurStyleId.DOT_MATRIX,
+                        isSelected = selectedStyle == ShurStyleId.DOT_MATRIX,
+                        onClick = { safeSelectStyle(ShurStyleId.DOT_MATRIX) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StyleChoiceCard(
+                        styleId = ShurStyleId.BOLD_POSTER,
+                        isSelected = selectedStyle == ShurStyleId.BOLD_POSTER,
+                        onClick = { safeSelectStyle(ShurStyleId.BOLD_POSTER) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StyleChoiceCard(
+                        styleId = ShurStyleId.RETRO_VINYL,
+                        isSelected = selectedStyle == ShurStyleId.RETRO_VINYL,
+                        onClick = { safeSelectStyle(ShurStyleId.RETRO_VINYL) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    StyleChoiceCard(
+                        styleId = ShurStyleId.WARM_PAPER,
+                        isSelected = selectedStyle == ShurStyleId.WARM_PAPER,
+                        onClick = { safeSelectStyle(ShurStyleId.WARM_PAPER) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        // Level 2: Four Presets directly below for the selected style
+        item(key = "themes_level2_presets", contentType = "presets_grid") {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = stringResource(R.string.themes_saved_presets).asShurHeadline(spec),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface
+                )
+
+                AnimatedContent(
+                    targetState = selectedStyle to themeState.availablePresets,
+                    transitionSpec = {
+                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                    },
+                    label = "style_presets_swap"
+                ) { (styleId, presets) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val rows = presets.chunked(2)
+                        rows.forEach { rowPresets ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                rowPresets.forEach { preset ->
+                                    val isPresetActive = !isCustomActive &&
+                                        themeState.selectedPresetId == preset.id
+                                    ThemePresetCard(
+                                        preset = preset,
+                                        styleId = styleId,
+                                        isActive = isPresetActive,
+                                        onClick = { safeSelectPreset(preset.id) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowPresets.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Saved Custom Themes under the currently selected style
+        if (styleCustomThemes.isNotEmpty()) {
             item(key = "themes_saved_header", contentType = "section_header") {
                 Text(
                     text = stringResource(R.string.themes_saved_custom_section).asShurHeadline(spec),
@@ -321,107 +379,471 @@ fun ThemesScreen(
                 )
             }
             items(
-                items = themeState.savedCustomThemes,
+                items = styleCustomThemes,
                 key = { it.id },
                 contentType = { "saved_custom_theme" }
             ) { draft ->
-                val isActive = themeState.selectedThemeId == ShurThemeId.CUSTOM &&
-                    themeState.selectedSavedCustomId == draft.id
+                val isActive = isCustomActive && themeState.selectedSavedCustomId == draft.id
                 SavedCustomThemeRow(
                     draft = draft,
+                    fallbackStyle = selectedStyle,
                     isActive = isActive,
                     onApply = { safeApplySaved(draft.id) },
                     onDelete = { safeDeleteSaved(draft.id) }
                 )
             }
         }
+    }
+}
 
-        // Built-in Presets Grid (Minimal, Retro, Poster, Auto)
-        item(key = "themes_presets_grid", contentType = "presets_grid") {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+@Composable
+private fun StyleChoiceCard(
+    styleId: ShurStyleId,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = ShurDesign.colors
+    val shapes = ShurDesign.spec.shapes
+    val cardShape = RoundedCornerShape(shapes.mediumRadiusDp.dp)
+    val bg by animateColorAsState(
+        targetValue = if (isSelected) colors.surfaceContainerLowest else colors.surfaceContainerLow,
+        animationSpec = tween(180),
+        label = "style_bg_${styleId.storageKey}"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) colors.accent else colors.outlineVariant,
+        animationSpec = tween(180),
+        label = "style_border_${styleId.storageKey}"
+    )
+
+    Row(
+        modifier = modifier
+            .heightIn(min = 64.dp)
+            .clip(cardShape)
+            .background(bg)
+            .border(
+                width = if (isSelected) shapes.activeCardBorderWidthDp.dp else 1.dp,
+                color = borderColor,
+                shape = cardShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("style_card_${styleId.storageKey}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        StyleMiniBadge(styleId = styleId)
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = styleId.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = if (isSelected) stringResource(R.string.themes_selected) else styleId.shortTag,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isSelected) colors.accentText else colors.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun StyleMiniBadge(styleId: ShurStyleId) {
+    val badgeShape = when (styleId) {
+        ShurStyleId.DOT_MATRIX -> RoundedCornerShape(10.dp)
+        ShurStyleId.BOLD_POSTER -> RoundedCornerShape(6.dp)
+        ShurStyleId.RETRO_VINYL -> RoundedCornerShape(8.dp)
+        ShurStyleId.WARM_PAPER -> RoundedCornerShape(8.dp)
+    }
+    when (styleId) {
+        ShurStyleId.DOT_MATRIX -> {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(badgeShape)
+                    .background(Color(ShurPresets.DotLight.palette.surface))
+                    .border(1.dp, Color(ShurPresets.DotLight.palette.outlineVariant), badgeShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val step = 6.dp.toPx()
+                    val r = 0.7.dp.toPx()
+                    val dot = Color(0xFF111111).copy(alpha = 0.16f)
+                    var y = step / 2f
+                    while (y < size.height) {
+                        var x = step / 2f
+                        while (x < size.width) {
+                            drawCircle(color = dot, radius = r, center = Offset(x, y))
+                            x += step
+                        }
+                        y += step
+                    }
+                }
                 Text(
-                    text = stringResource(R.string.themes_saved_presets).asShurHeadline(spec),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.onSurface
+                    text = "Aa",
+                    fontFamily = DotoFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = Color(0xFF111111)
                 )
+            }
+        }
 
-                val selectedId = themeState.selectedThemeId
+        ShurStyleId.BOLD_POSTER -> {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(badgeShape)
+                    .background(Color(ShurPresets.Poster.palette.surface))
+                    .border(1.dp, Color(ShurPresets.Poster.palette.outlineVariant), badgeShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "AA",
+                    fontFamily = BarlowCondensedFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = Color(ShurPresets.Poster.palette.accent)
+                )
+            }
+        }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ThemePresetCard(
-                        title = "Minimal",
-                        subtitle = "Warm Paper · Daylight",
-                        isActive = selectedId == ShurThemeId.MINIMAL,
-                        onClick = { safeSelectTheme(ShurThemeId.MINIMAL) },
-                        swatchContent = { StandardPresetSwatch(ShurPresets.Minimal) },
-                        testTag = "theme_card_minimal",
-                        modifier = Modifier.weight(1f)
+        ShurStyleId.RETRO_VINYL -> {
+            Row(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(badgeShape)
+                    .background(Color(ShurPresets.Retro.palette.surface))
+                    .border(1.dp, Color(ShurPresets.Retro.palette.outlineVariant), badgeShape)
+                    .padding(horizontal = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .border(1.5.dp, Color(ShurPresets.Retro.palette.onSurface), CircleShape)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(8.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color(ShurPresets.Retro.palette.accent))
+                )
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .border(1.5.dp, Color(ShurPresets.Retro.palette.onSurface), CircleShape)
+                )
+            }
+        }
+
+        ShurStyleId.WARM_PAPER -> {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(badgeShape)
+                    .background(Color(ShurPresets.Minimal.palette.surface))
+                    .border(1.dp, Color(ShurPresets.Minimal.palette.outlineVariant), badgeShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Aa",
+                    fontFamily = WixMadeforDisplayFamily,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp,
+                    color = Color(ShurPresets.Minimal.palette.accent)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePresetCard(
+    preset: ShurColorPresetSpec,
+    styleId: ShurStyleId,
+    isActive: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = ShurDesign.colors
+    val shapes = ShurDesign.spec.shapes
+    val cardShape = RoundedCornerShape(shapes.mediumRadiusDp.dp)
+    val cardBg by animateColorAsState(
+        targetValue = if (isActive) colors.surfaceContainerLowest else colors.surfaceContainerLow,
+        animationSpec = tween(180),
+        label = "preset_bg_${preset.id}"
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (isActive) colors.accent else colors.outlineVariant,
+        animationSpec = tween(180),
+        label = "preset_border_${preset.id}"
+    )
+
+    Column(
+        modifier = modifier
+            .heightIn(min = 166.dp)
+            .clip(cardShape)
+            .background(cardBg)
+            .border(
+                width = if (isActive) shapes.activeCardBorderWidthDp.dp else shapes.cardBorderWidthDp.dp,
+                color = cardBorder,
+                shape = cardShape
+            )
+            .clickable(onClick = onClick)
+            .padding(14.dp)
+            .testTag("preset_card_${preset.id}"),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when {
+                styleId == ShurStyleId.RETRO_VINYL -> RetroCassettePresetSwatch(preset)
+                styleId == ShurStyleId.DOT_MATRIX && preset.id == "dot_matrix" -> DotGridPresetSwatch(preset)
+                else -> StandardPillDotSwatch(preset)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = preset.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = preset.shortDescription,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            text = stringResource(if (isActive) R.string.themes_active else R.string.themes_tap_apply),
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isActive) colors.accentText else colors.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun StandardPillDotSwatch(preset: ShurColorPresetSpec) {
+    val swatchShape = RoundedCornerShape(6.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clip(swatchShape)
+            .background(Color(preset.palette.surface))
+            .border(1.dp, Color(preset.palette.outlineVariant), swatchShape)
+            .padding(10.dp),
+        contentAlignment = Alignment.BottomStart
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(26.dp)
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(preset.palette.onSurface))
+            )
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(Color(preset.palette.accent))
+            )
+        }
+    }
+}
+
+@Composable
+private fun DotGridPresetSwatch(preset: ShurColorPresetSpec) {
+    val swatchShape = RoundedCornerShape(6.dp)
+    val bg = Color(preset.palette.surface)
+    val fg = Color(preset.palette.onSurface)
+    val accent = Color(preset.palette.accent)
+    val outline = Color(preset.palette.outlineVariant)
+    val dotAlpha = if (preset.isDark) 0.22f else 0.14f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clip(swatchShape)
+            .background(bg)
+            .border(1.dp, outline, swatchShape)
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val step = 8.dp.toPx()
+            val radius = 0.85.dp.toPx()
+            val dotColor = fg.copy(alpha = dotAlpha)
+            var y = step / 2f
+            while (y < size.height) {
+                var x = step / 2f
+                while (x < size.width) {
+                    drawCircle(
+                        color = dotColor,
+                        radius = radius,
+                        center = Offset(x, y)
                     )
-                    ThemePresetCard(
-                        title = "Retro",
-                        subtitle = "Cream & burnt orange",
-                        isActive = selectedId == ShurThemeId.RETRO,
-                        onClick = { safeSelectTheme(ShurThemeId.RETRO) },
-                        swatchContent = { RetroCassetteSwatch(ShurPresets.Retro) },
-                        testTag = "theme_card_retro",
-                        modifier = Modifier.weight(1f)
-                    )
+                    x += step
                 }
+                y += step
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(26.dp)
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(fg)
+            )
+            Box(
+                modifier = Modifier
+                    .size(16.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+    }
+}
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ThemePresetCard(
-                        title = "Poster",
-                        subtitle = "Near-black & red",
-                        isActive = selectedId == ShurThemeId.POSTER,
-                        onClick = { safeSelectTheme(ShurThemeId.POSTER) },
-                        swatchContent = { StandardPresetSwatch(ShurPresets.Poster) },
-                        testTag = "theme_card_poster",
-                        modifier = Modifier.weight(1f)
-                    )
-                    ThemePresetCard(
-                        title = "Auto",
-                        subtitle = if (themeState.isAutoDaytime) {
-                            stringResource(R.string.themes_auto_status_day)
-                        } else {
-                            stringResource(R.string.themes_auto_status_night)
-                        },
-                        isActive = selectedId == ShurThemeId.AUTO,
-                        onClick = { safeSelectTheme(ShurThemeId.AUTO) },
-                        swatchContent = { AutoSplitSwatch() },
-                        testTag = "theme_card_auto",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+@Composable
+private fun RetroCassettePresetSwatch(preset: ShurColorPresetSpec) {
+    val swatchShape = RoundedCornerShape(6.dp)
+    val reelColor = if (preset.id == "retro_chrome_c60") {
+        Color(preset.palette.accent)
+    } else {
+        Color(preset.palette.onSurface)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clip(swatchShape)
+            .background(Color(preset.palette.surface))
+            .border(1.dp, Color(preset.palette.outlineVariant), swatchShape)
+            .padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .border(1.8.dp, reelColor, CircleShape)
+        )
+        Box(
+            modifier = Modifier
+                .width(30.dp)
+                .height(8.dp)
+                .clip(CircleShape)
+                .background(Color(preset.palette.accent))
+        )
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .border(1.8.dp, reelColor, CircleShape)
+        )
+    }
+}
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    ThemePresetCard(
-                        title = "Dot Light",
-                        subtitle = "Dot matrix & red",
-                        isActive = selectedId == ShurThemeId.DOT_LIGHT,
-                        onClick = { safeSelectTheme(ShurThemeId.DOT_LIGHT) },
-                        swatchContent = { DotPresetSwatch(ShurPresets.DotLight) },
-                        testTag = "theme_card_dot_light",
-                        modifier = Modifier.weight(1f)
-                    )
-                    ThemePresetCard(
-                        title = "Dot Dark",
-                        subtitle = "Black matrix & red",
-                        isActive = selectedId == ShurThemeId.DOT_DARK,
-                        onClick = { safeSelectTheme(ShurThemeId.DOT_DARK) },
-                        swatchContent = { DotPresetSwatch(ShurPresets.DotDark) },
-                        testTag = "theme_card_dot_dark",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+@Composable
+private fun ThemeGenerationErrorCard(
+    state: ThemeGenerationUiState.Error,
+    onDismiss: () -> Unit
+) {
+    val colors = ShurDesign.colors
+    val spec = ShurDesign.spec
+    val type = ShurDesign.type
+    var showRaw by remember(state.rawJson) { mutableStateOf(false) }
+    val cardShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(colors.errorContainer)
+            .border(1.dp, colors.error, cardShape)
+            .padding(14.dp)
+            .testTag("theme_generation_error_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                tint = colors.onErrorContainer,
+                modifier = Modifier.size(20.dp)
+            )
+            Text(
+                text = stringResource(R.string.themes_rejected_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onErrorContainer,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("theme_dismiss_error_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.themes_discard),
+                    tint = colors.onErrorContainer
+                )
+            }
+        }
+        Text(
+            text = state.message,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onErrorContainer
+        )
+        if (state.rawJson.isNotBlank()) {
+            Text(
+                text = stringResource(
+                    if (showRaw) R.string.themes_hide_json else R.string.themes_show_json
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.onErrorContainer,
+                modifier = Modifier
+                    .heightIn(min = 36.dp)
+                    .clickable { showRaw = !showRaw }
+                    .padding(vertical = 6.dp)
+            )
+            if (showRaw) {
+                Text(
+                    text = state.rawJson,
+                    style = type.monoMedium,
+                    color = colors.onErrorContainer
+                )
             }
         }
     }
@@ -438,6 +860,7 @@ private fun ThemePreviewBeforeSaveCard(
     val outerShape = RoundedCornerShape(outerSpec.shapes.mediumRadiusDp.dp)
     var showJson by remember(preview.rawJson) { mutableStateOf(false) }
     val fontLabel = CustomThemeJsonEngine.BUNDLED_FONT_LABELS[preview.draft.fontRole] ?: preview.draft.fontRole.name
+    val styleLabel = preview.draft.styleId?.displayName ?: ShurStyleId.WARM_PAPER.displayName
 
     Column(
         modifier = Modifier
@@ -450,12 +873,11 @@ private fun ThemePreviewBeforeSaveCard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = stringResource(R.string.themes_preview_label),
+            text = "${stringResource(R.string.themes_preview_label)} · $styleLabel",
             style = MaterialTheme.typography.labelLarge,
             color = outerColors.accentText
         )
 
-        // Nested ShurTheme renders the exact generated colours, bundled font & corner radius live.
         ShurTheme(spec = preview.spec) {
             val pc = ShurDesign.colors
             val ps = ShurDesign.spec
@@ -519,7 +941,6 @@ private fun ThemePreviewBeforeSaveCard(
             }
         }
 
-        // Contrast verification pills
         ContrastSummaryRow(contrast = preview.contrast)
 
         Row(
@@ -619,6 +1040,7 @@ private fun ContrastSummaryRow(contrast: ThemeContrastReport) {
 @Composable
 private fun SavedCustomThemeRow(
     draft: GeneratedThemeDraft,
+    fallbackStyle: ShurStyleId,
     isActive: Boolean,
     onApply: () -> Unit,
     onDelete: () -> Unit
@@ -626,8 +1048,10 @@ private fun SavedCustomThemeRow(
     val colors = ShurDesign.colors
     val shapes = ShurDesign.spec.shapes
     val rowShape = RoundedCornerShape(shapes.mediumRadiusDp.dp)
-    val builtSpec = remember(draft) { CustomThemeJsonEngine.buildThemeSpec(draft) }
-    val fontLabel = CustomThemeJsonEngine.BUNDLED_FONT_LABELS[draft.fontRole] ?: draft.fontRole.name
+    val styleId = draft.styleId ?: fallbackStyle
+    val builtSpec = remember(draft, styleId) {
+        ShurPresets.applyStyleToCustomTheme(CustomThemeJsonEngine.buildThemeSpec(draft), styleId)
+    }
 
     val rowBg by animateColorAsState(
         targetValue = if (isActive) colors.surfaceContainerLowest else colors.surfaceContainerLow,
@@ -656,12 +1080,13 @@ private fun SavedCustomThemeRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        val swatchShape = RoundedCornerShape(draft.cornerRadiusDp.coerceAtMost(14).dp)
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .clip(RoundedCornerShape(draft.cornerRadiusDp.coerceAtMost(14).dp))
+                .clip(swatchShape)
                 .background(Color(builtSpec.palette.surface))
-                .border(1.dp, Color(builtSpec.palette.outlineVariant), RoundedCornerShape(draft.cornerRadiusDp.coerceAtMost(14).dp)),
+                .border(1.dp, Color(builtSpec.palette.outlineVariant), swatchShape),
             contentAlignment = Alignment.Center
         ) {
             Box(
@@ -683,7 +1108,7 @@ private fun SavedCustomThemeRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "$fontLabel · ${draft.cornerRadiusDp}dp · ${if (isActive) stringResource(R.string.themes_active) else stringResource(R.string.themes_offline_ready)}",
+                text = "${styleId.displayName} · ${if (isActive) stringResource(R.string.themes_active) else stringResource(R.string.themes_offline_ready)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (isActive) colors.accentText else colors.onSurfaceVariant,
                 maxLines = 1,
@@ -702,244 +1127,3 @@ private fun SavedCustomThemeRow(
         }
     }
 }
-
-@Composable
-private fun ThemePresetCard(
-    title: String,
-    subtitle: String,
-    isActive: Boolean,
-    onClick: () -> Unit,
-    swatchContent: @Composable () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier
-) {
-    val colors = ShurDesign.colors
-    val shapes = ShurDesign.spec.shapes
-    val cardShape = RoundedCornerShape(shapes.mediumRadiusDp.dp)
-    val cardBg by animateColorAsState(
-        targetValue = if (isActive) colors.surfaceContainerLowest else colors.surfaceContainerLow,
-        animationSpec = tween(180),
-        label = "preset_bg_$title"
-    )
-    val cardBorder by animateColorAsState(
-        targetValue = if (isActive) colors.accent else colors.outlineVariant,
-        animationSpec = tween(180),
-        label = "preset_border_$title"
-    )
-
-    Column(
-        modifier = modifier
-            .heightIn(min = 164.dp)
-            .clip(cardShape)
-            .background(cardBg)
-            .border(
-                width = if (isActive) shapes.activeCardBorderWidthDp.dp else shapes.cardBorderWidthDp.dp,
-                color = cardBorder,
-                shape = cardShape
-            )
-            .clickable(onClick = onClick)
-            .padding(14.dp)
-            .testTag(testTag),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            swatchContent()
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            text = stringResource(if (isActive) R.string.themes_active else R.string.themes_tap_apply),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isActive) colors.accentText else colors.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-private fun StandardPresetSwatch(preset: ShurThemeSpec) {
-    val swatchShape = RoundedCornerShape(6.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .clip(swatchShape)
-            .background(Color(preset.palette.surface))
-            .border(1.dp, Color(preset.palette.outlineVariant), swatchShape)
-            .padding(10.dp),
-        contentAlignment = Alignment.BottomStart
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(26.dp)
-                    .height(8.dp)
-                    .clip(CircleShape)
-                    .background(Color(preset.palette.onSurface))
-            )
-            Box(
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape)
-                    .background(Color(preset.palette.accent))
-            )
-        }
-    }
-}
-
-@Composable
-private fun RetroCassetteSwatch(preset: ShurThemeSpec) {
-    val swatchShape = RoundedCornerShape(6.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .clip(swatchShape)
-            .background(Color(preset.palette.surface))
-            .border(1.dp, Color(preset.palette.outlineVariant), swatchShape)
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(16.dp)
-                .border(2.dp, Color(preset.palette.onSurface), CircleShape)
-        )
-        Box(
-            modifier = Modifier
-                .width(30.dp)
-                .height(8.dp)
-                .clip(CircleShape)
-                .background(Color(preset.palette.accent))
-        )
-        Box(
-            modifier = Modifier
-                .size(16.dp)
-                .border(2.dp, Color(preset.palette.onSurface), CircleShape)
-        )
-    }
-}
-
-@Composable
-private fun AutoSplitSwatch() {
-    val swatchShape = RoundedCornerShape(6.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .clip(swatchShape)
-            .border(1.dp, ShurDesign.colors.outlineVariant, swatchShape)
-    ) {
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(Color(ShurPresets.Minimal.palette.surface))
-                .padding(8.dp),
-            contentAlignment = Alignment.BottomStart
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(Color(ShurPresets.Minimal.palette.accent))
-            )
-        }
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .background(Color(ShurPresets.Poster.palette.surface))
-                .padding(8.dp),
-            contentAlignment = Alignment.BottomEnd
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(Color(ShurPresets.Poster.palette.accent))
-            )
-        }
-    }
-}
-
-@Composable
-private fun DotPresetSwatch(preset: ShurThemeSpec) {
-    val swatchShape = RoundedCornerShape(10.dp)
-    val bg = Color(preset.palette.background)
-    val fg = Color(preset.palette.onSurface)
-    val accent = Color(preset.palette.accent)
-    val outline = Color(preset.palette.outlineVariant)
-    val dotAlpha = if (preset.flags.isDark) 0.22f else 0.16f
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(60.dp)
-            .clip(swatchShape)
-            .background(bg)
-            .border(1.dp, outline, swatchShape)
-    ) {
-        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 8.dp.toPx()
-            val radius = 0.9.dp.toPx()
-            val dotColor = fg.copy(alpha = dotAlpha)
-            var y = step / 2f
-            while (y < size.height) {
-                var x = step / 2f
-                while (x < size.width) {
-                    drawCircle(
-                        color = dotColor,
-                        radius = radius,
-                        center = androidx.compose.ui.geometry.Offset(x, y)
-                    )
-                    x += step
-                }
-                y += step
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Aa",
-                fontFamily = com.example.ui.theme.DotoFamily,
-                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                color = fg,
-                fontSize = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)
-            )
-            Box(
-                modifier = Modifier
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(accent)
-            )
-        }
-    }
-}
-

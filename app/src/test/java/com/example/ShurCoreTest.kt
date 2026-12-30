@@ -121,6 +121,103 @@ class ShurCoreTest {
     }
 
     @Test
+    fun twoLevelStylesAndPresetsMatchExactCatalog() {
+        val dot = ShurPresets.presetsForStyle(com.example.core.model.ShurStyleId.DOT_MATRIX)
+        val poster = ShurPresets.presetsForStyle(com.example.core.model.ShurStyleId.BOLD_POSTER)
+        val retro = ShurPresets.presetsForStyle(com.example.core.model.ShurStyleId.RETRO_VINYL)
+        val paper = ShurPresets.presetsForStyle(com.example.core.model.ShurStyleId.WARM_PAPER)
+
+        assertEquals(
+            listOf("Dot Matrix", "Warm Paper", "Bold Poster", "Charcoal Ink"),
+            dot.map { it.displayName }
+        )
+        assertEquals(
+            listOf("Bold Poster", "Warm Paper", "Retro Vinyl", "Charcoal Ink"),
+            poster.map { it.displayName }
+        )
+        assertEquals(
+            listOf("Retro Vinyl", "Espresso Deck", "Kraft Sleeve", "Chrome C-60"),
+            retro.map { it.displayName }
+        )
+        assertEquals(
+            listOf("Warm Paper", "Late Library", "Linen Sand", "Charcoal Ink"),
+            paper.map { it.displayName }
+        )
+
+        // Style controls typography, shapes & card flags; preset controls palette & polarity.
+        val dotCharcoal = ShurPresets.resolveStyledTheme(
+            com.example.core.model.ShurStyleId.DOT_MATRIX,
+            "dot_charcoal_ink"
+        )
+        assertEquals(ShurFontRole.DOTO, dotCharcoal.typography.displayFont)
+        assertTrue(dotCharcoal.flags.isDot)
+        assertTrue(dotCharcoal.flags.dotMatrixBackground)
+        assertTrue(dotCharcoal.flags.isDark)
+        assertEquals(dot.first { it.id == "dot_charcoal_ink" }.palette, dotCharcoal.palette)
+
+        val retroEspresso = ShurPresets.resolveStyledTheme(
+            com.example.core.model.ShurStyleId.RETRO_VINYL,
+            "retro_espresso_deck"
+        )
+        assertTrue(retroEspresso.flags.isRetro)
+        assertTrue(retroEspresso.flags.vinylArtwork)
+        assertTrue(retroEspresso.flags.isDark)
+        assertEquals(retro.first { it.id == "retro_espresso_deck" }.palette, retroEspresso.palette)
+
+        val posterLight = ShurPresets.resolveStyledTheme(
+            com.example.core.model.ShurStyleId.BOLD_POSTER,
+            "poster_warm_paper"
+        )
+        assertEquals(ShurFontRole.BARLOW_CONDENSED, posterLight.typography.displayFont)
+        assertTrue(posterLight.typography.uppercaseHeadlines)
+        assertTrue(posterLight.flags.isPoster)
+        assertFalse(posterLight.flags.isDark)
+        assertFalse(posterLight.flags.activeNavUsesOnSurfaceLabel)
+
+        // Legacy ID migration resolves cleanly.
+        assertEquals(
+            com.example.core.model.ShurStyleId.DOT_MATRIX to "dot_bold_poster",
+            ShurPresets.defaultStyleAndPresetForLegacyId(ShurThemeId.DOT_DARK)
+        )
+        assertEquals(
+            com.example.core.model.ShurStyleId.RETRO_VINYL to "retro_vinyl",
+            ShurPresets.defaultStyleAndPresetForLegacyId(ShurThemeId.RETRO)
+        )
+
+        // Optional styleId round-trips through CustomThemeJsonEngine.
+        val raw = """
+            {
+              "name": "Velvet Tape",
+              "description": "Warm dusk",
+              "isDark": true,
+              "surface": "#1B140E",
+              "surfaceContainer": "#271D15",
+              "onSurface": "#F5EBDC",
+              "onSurfaceVariant": "#C5B39E",
+              "accent": "#C44612",
+              "onAccent": "#FFFFFF",
+              "outline": "#4A3829",
+              "font": "WIX_MADEFOR_DISPLAY",
+              "cornerRadiusDp": 16,
+              "styleId": "retro_vinyl"
+            }
+        """.trimIndent()
+        val parsed = CustomThemeJsonEngine.validateAndBuild(raw) as CustomThemeValidationResult.Valid
+        assertEquals(com.example.core.model.ShurStyleId.RETRO_VINYL, parsed.draft.styleId)
+        val reParsed = CustomThemeJsonEngine.validateAndBuild(
+            CustomThemeJsonEngine.serializeDraft(parsed.draft)
+        ) as CustomThemeValidationResult.Valid
+        assertEquals(com.example.core.model.ShurStyleId.RETRO_VINYL, reParsed.draft.styleId)
+        val styledCustom = ShurPresets.applyStyleToCustomTheme(
+            reParsed.spec,
+            com.example.core.model.ShurStyleId.DOT_MATRIX
+        )
+        assertTrue(styledCustom.flags.isDot)
+        assertEquals(ShurFontRole.DOTO, styledCustom.typography.displayFont)
+        assertEquals(reParsed.spec.palette, styledCustom.palette)
+    }
+
+    @Test
     fun customThemeParserBuildsDarkSlateAndRetroModes() {
         val slate = ShurPresets.parseCustomThemePrompt("Chalkboard slate with warm cream text")
         assertTrue(slate.flags.isDark)

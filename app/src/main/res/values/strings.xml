@@ -123,6 +123,10 @@
     <string name="themes_create_hint_minimal">e.g. Chalkboard slate with warm cream text</string>
     <string name="themes_create_hint_retro">e.g. 70s walnut turntable with cream label</string>
     <string name="themes_create_hint_poster">e.g. Matte black with hot red accent</string>
+    <string name="themes_create_hint_dot">e.g. Monochrome white with red dot accent</string>
+    <string name="themes_styles_section">Styles</string>
+    <string name="themes_style_saved_under">Saved under %1$s</string>
+    <string name="themes_selected">Selected</string>
     <string name="themes_generate_gemini">Generate with Gemini</string>
     <string name="themes_generating">Generating theme…</string>
     <string name="themes_rejected_title">Theme rejected</string>

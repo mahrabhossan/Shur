@@ -551,7 +551,8 @@ fun ShurApp(
                         ) {
                             ThemesScreen(
                                 themeState = themeState,
-                                onSelectTheme = viewModel::selectTheme,
+                                onSelectStyle = viewModel::selectStyle,
+                                onSelectPreset = viewModel::selectPreset,
                                 onGenerateCustomTheme = viewModel::generateCustomThemeWithGemini,
                                 onSavePreviewedTheme = {
                                     viewModel.savePreviewedCustomTheme()

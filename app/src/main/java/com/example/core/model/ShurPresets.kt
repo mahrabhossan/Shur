@@ -392,6 +392,315 @@ object ShurPresets {
 
     fun isDaytime(hourOfDay: Int): Boolean = hourOfDay in 6..18
 
+    // --- Two-Level Style & Color Preset Catalog ---
+
+    val DotMatrixPresets: List<ShurColorPresetSpec> = listOf(
+        ShurColorPresetSpec(
+            id = "dot_matrix",
+            styleId = ShurStyleId.DOT_MATRIX,
+            displayName = "Dot Matrix",
+            shortDescription = "Monochrome & red",
+            palette = DotLight.palette,
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "dot_warm_paper",
+            styleId = ShurStyleId.DOT_MATRIX,
+            displayName = "Warm Paper",
+            shortDescription = "Daylight contrast",
+            palette = buildPalette(
+                dark = false,
+                surface = 0xFFEEECE9,
+                container = 0xFFF7F6F4,
+                onSurface = 0xFF181716,
+                onSurfaceVariant = 0xFF5A5653,
+                outline = 0xFFCFCBC6,
+                accent = 0xFFD71920,
+                onAccent = 0xFFFFFFFF
+            ),
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "dot_bold_poster",
+            styleId = ShurStyleId.DOT_MATRIX,
+            displayName = "Bold Poster",
+            shortDescription = "Near-black & red",
+            palette = DotDark.palette,
+            isDark = true
+        ),
+        ShurColorPresetSpec(
+            id = "dot_charcoal_ink",
+            styleId = ShurStyleId.DOT_MATRIX,
+            displayName = "Charcoal Ink",
+            shortDescription = "Soft neutral",
+            palette = buildPalette(
+                dark = true,
+                surface = 0xFF222222,
+                container = 0xFF2D2D2D,
+                onSurface = 0xFFF2F2F2,
+                onSurfaceVariant = 0xFFAEAEAE,
+                outline = 0xFF474747,
+                accent = 0xFFD4D4D4,
+                onAccent = 0xFF1A1A1A
+            ),
+            isDark = true
+        )
+    )
+
+    val BoldPosterPresets: List<ShurColorPresetSpec> = listOf(
+        ShurColorPresetSpec(
+            id = "poster_bold_poster",
+            styleId = ShurStyleId.BOLD_POSTER,
+            displayName = "Bold Poster",
+            shortDescription = "Near-black & red",
+            palette = Poster.palette,
+            isDark = true
+        ),
+        ShurColorPresetSpec(
+            id = "poster_warm_paper",
+            styleId = ShurStyleId.BOLD_POSTER,
+            displayName = "Warm Paper",
+            shortDescription = "Daylight contrast",
+            palette = buildPalette(
+                dark = false,
+                surface = 0xFFECEAE6,
+                container = 0xFFF6F4F1,
+                onSurface = 0xFF151515,
+                onSurfaceVariant = 0xFF56534F,
+                outline = 0xFFC8C4BE,
+                accent = 0xFFE62828,
+                onAccent = 0xFFFFFFFF
+            ),
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "poster_retro_vinyl",
+            styleId = ShurStyleId.BOLD_POSTER,
+            displayName = "Retro Vinyl",
+            shortDescription = "Cream & burnt orange",
+            palette = buildPalette(
+                dark = false,
+                surface = 0xFFF5F3EE,
+                container = 0xFFFFFFFF,
+                onSurface = 0xFF141414,
+                onSurfaceVariant = 0xFF585550,
+                outline = 0xFFCFCBC2,
+                accent = 0xFF1A1A1A,
+                onAccent = 0xFFF5F3EE
+            ),
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "poster_charcoal_ink",
+            styleId = ShurStyleId.BOLD_POSTER,
+            displayName = "Charcoal Ink",
+            shortDescription = "Soft neutral",
+            palette = buildPalette(
+                dark = true,
+                surface = 0xFF242424,
+                container = 0xFF2F2F2F,
+                onSurface = 0xFFF2F0EC,
+                onSurfaceVariant = 0xFFB0ACA6,
+                outline = 0xFF474542,
+                accent = 0xFFD8D5CF,
+                onAccent = 0xFF181818
+            ),
+            isDark = true
+        )
+    )
+
+    val RetroVinylPresets: List<ShurColorPresetSpec> = listOf(
+        ShurColorPresetSpec(
+            id = "retro_vinyl",
+            styleId = ShurStyleId.RETRO_VINYL,
+            displayName = "Retro Vinyl",
+            shortDescription = "Cream & orange",
+            palette = Retro.palette,
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "retro_espresso_deck",
+            styleId = ShurStyleId.RETRO_VINYL,
+            displayName = "Espresso Deck",
+            shortDescription = "Dark walnut",
+            palette = buildPalette(
+                dark = true,
+                surface = 0xFF1B140E,
+                container = 0xFF271D15,
+                onSurface = 0xFFF5EBDC,
+                onSurfaceVariant = 0xFFC5B39E,
+                outline = 0xFF4A3829,
+                accent = 0xFFC44612,
+                onAccent = 0xFFFFFFFF
+            ),
+            isDark = true
+        ),
+        ShurColorPresetSpec(
+            id = "retro_kraft_sleeve",
+            styleId = ShurStyleId.RETRO_VINYL,
+            displayName = "Kraft Sleeve",
+            shortDescription = "Warm tan",
+            palette = buildPalette(
+                dark = false,
+                surface = 0xFFEDE2D0,
+                container = 0xFFF5ECE0,
+                onSurface = 0xFF2C1F15,
+                onSurfaceVariant = 0xFF634D3C,
+                outline = 0xFFCBBAA2,
+                accent = 0xFF724A34,
+                onAccent = 0xFFFFFFFF
+            ),
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "retro_chrome_c60",
+            styleId = ShurStyleId.RETRO_VINYL,
+            displayName = "Chrome C-60",
+            shortDescription = "Studio brown",
+            palette = buildPalette(
+                dark = true,
+                surface = 0xFF2D241E,
+                container = 0xFF392E27,
+                onSurface = 0xFFF3E7D8,
+                onSurfaceVariant = 0xFFC8B4A1,
+                outline = 0xFF56473C,
+                accent = 0xFFE3A988,
+                onAccent = 0xFF261811
+            ),
+            isDark = true
+        )
+    )
+
+    val WarmPaperPresets: List<ShurColorPresetSpec> = listOf(
+        ShurColorPresetSpec(
+            id = "paper_warm_paper",
+            styleId = ShurStyleId.WARM_PAPER,
+            displayName = "Warm Paper",
+            shortDescription = "Daylight contrast",
+            palette = Minimal.palette,
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "paper_late_library",
+            styleId = ShurStyleId.WARM_PAPER,
+            displayName = "Late Library",
+            shortDescription = "Low-glare dark",
+            palette = buildPalette(
+                dark = true,
+                surface = 0xFF131110,
+                container = 0xFF1F1B1A,
+                onSurface = 0xFFF2EAE6,
+                onSurfaceVariant = 0xFFB8ACA6,
+                outline = 0xFF3B3330,
+                accent = 0xFFBA4228,
+                onAccent = 0xFFFFFFFF
+            ),
+            isDark = true
+        ),
+        ShurColorPresetSpec(
+            id = "paper_linen_sand",
+            styleId = ShurStyleId.WARM_PAPER,
+            displayName = "Linen Sand",
+            shortDescription = "Muted sepia",
+            palette = buildPalette(
+                dark = false,
+                surface = 0xFFF4E4E1,
+                container = 0xFFFBF0EE,
+                onSurface = 0xFF2E2422,
+                onSurfaceVariant = 0xFF6B5B57,
+                outline = 0xFFD5C1BD,
+                accent = 0xFF6C5B57,
+                onAccent = 0xFFFFFFFF
+            ),
+            isDark = false
+        ),
+        ShurColorPresetSpec(
+            id = "paper_charcoal_ink",
+            styleId = ShurStyleId.WARM_PAPER,
+            displayName = "Charcoal Ink",
+            shortDescription = "Soft neutral",
+            palette = buildPalette(
+                dark = true,
+                surface = 0xFF252220,
+                container = 0xFF302C2A,
+                onSurface = 0xFFF3ECEA,
+                onSurfaceVariant = 0xFFBBAEAA,
+                outline = 0xFF4A4340,
+                accent = 0xFFFFD0DA,
+                onAccent = 0xFF2C1219
+            ),
+            isDark = true
+        )
+    )
+
+    fun presetsForStyle(styleId: ShurStyleId): List<ShurColorPresetSpec> = when (styleId) {
+        ShurStyleId.DOT_MATRIX -> DotMatrixPresets
+        ShurStyleId.BOLD_POSTER -> BoldPosterPresets
+        ShurStyleId.RETRO_VINYL -> RetroVinylPresets
+        ShurStyleId.WARM_PAPER -> WarmPaperPresets
+    }
+
+    fun defaultPresetIdForStyle(styleId: ShurStyleId): String =
+        presetsForStyle(styleId).first().id
+
+    fun styleBaseSpec(styleId: ShurStyleId): ShurThemeSpec = when (styleId) {
+        ShurStyleId.DOT_MATRIX -> DotLight
+        ShurStyleId.BOLD_POSTER -> Poster
+        ShurStyleId.RETRO_VINYL -> Retro
+        ShurStyleId.WARM_PAPER -> Minimal
+    }
+
+    fun resolveStyledTheme(
+        styleId: ShurStyleId,
+        presetId: String?
+    ): ShurThemeSpec {
+        val presets = presetsForStyle(styleId)
+        val preset = presets.firstOrNull { it.id == presetId } ?: presets.first()
+        val base = styleBaseSpec(styleId)
+        return ShurThemeSpec(
+            id = legacyThemeIdForStyleAndPreset(styleId, preset.isDark),
+            displayName = preset.displayName,
+            shortDescription = preset.shortDescription,
+            palette = preset.palette,
+            typography = base.typography,
+            shapes = base.shapes,
+            flags = base.flags.copy(
+                isDark = preset.isDark,
+                activeNavUsesOnSurfaceLabel = styleId == ShurStyleId.BOLD_POSTER && preset.isDark
+            )
+        )
+    }
+
+    fun applyStyleToCustomTheme(
+        customSpec: ShurThemeSpec,
+        styleId: ShurStyleId
+    ): ShurThemeSpec {
+        val base = styleBaseSpec(styleId)
+        return customSpec.copy(
+            typography = base.typography,
+            shapes = base.shapes,
+            flags = base.flags.copy(
+                isDark = customSpec.flags.isDark,
+                activeNavUsesOnSurfaceLabel = styleId == ShurStyleId.BOLD_POSTER && customSpec.flags.isDark
+            )
+        )
+    }
+
+    fun defaultStyleAndPresetForLegacyId(themeId: ShurThemeId): Pair<ShurStyleId, String> = when (themeId) {
+        ShurThemeId.DOT_LIGHT -> ShurStyleId.DOT_MATRIX to "dot_matrix"
+        ShurThemeId.DOT_DARK -> ShurStyleId.DOT_MATRIX to "dot_bold_poster"
+        ShurThemeId.POSTER -> ShurStyleId.BOLD_POSTER to "poster_bold_poster"
+        ShurThemeId.RETRO -> ShurStyleId.RETRO_VINYL to "retro_vinyl"
+        ShurThemeId.MINIMAL, ShurThemeId.AUTO, ShurThemeId.CUSTOM -> ShurStyleId.WARM_PAPER to "paper_warm_paper"
+    }
+
+    fun legacyThemeIdForStyleAndPreset(styleId: ShurStyleId, isDark: Boolean): ShurThemeId = when (styleId) {
+        ShurStyleId.DOT_MATRIX -> if (isDark) ShurThemeId.DOT_DARK else ShurThemeId.DOT_LIGHT
+        ShurStyleId.BOLD_POSTER -> ShurThemeId.POSTER
+        ShurStyleId.RETRO_VINYL -> ShurThemeId.RETRO
+        ShurStyleId.WARM_PAPER -> ShurThemeId.MINIMAL
+    }
+
     /**
      * Pure Kotlin parser that converts a natural-language theme prompt into a real, high-contrast
      * ShurThemeSpec saved locally. Supports keywords and optional #RRGGBB hex codes.

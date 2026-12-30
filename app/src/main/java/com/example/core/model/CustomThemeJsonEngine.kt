@@ -21,7 +21,8 @@ data class GeneratedThemeDraft(
     val onAccentHex: String,
     val outlineHex: String,
     val fontRole: ShurFontRole,
-    val cornerRadiusDp: Int
+    val cornerRadiusDp: Int,
+    val styleId: ShurStyleId? = null
 )
 
 /**
@@ -205,7 +206,8 @@ object CustomThemeJsonEngine {
             onAccentHex = onAccentHex.uppercase(),
             outlineHex = outlineHex.uppercase(),
             fontRole = fontRole,
-            cornerRadiusDp = radiusDp
+            cornerRadiusDp = radiusDp,
+            styleId = ShurStyleId.fromStorageKeyOrNull(fields["styleId"] as? String)
         )
 
         return CustomThemeValidationResult.Valid(
@@ -346,6 +348,9 @@ object CustomThemeJsonEngine {
         append("\"outline\":\"").append(draft.outlineHex).append("\",")
         append("\"font\":\"").append(draft.fontRole.name).append("\",")
         append("\"cornerRadiusDp\":").append(draft.cornerRadiusDp)
+        if (draft.styleId != null) {
+            append(",\"styleId\":\"").append(draft.styleId.storageKey).append('"')
+        }
         append('}')
     }
 
