@@ -8,11 +8,6 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 
-    <!-- SplashScreen palette (light / Warm Paper) -->
+    <!-- SplashScreen fallback background (light / Warm Paper) -->
     <color name="splash_bg">#FFFFF8F6</color>
-    <color name="splash_accent">#FFB84027</color>
-    <color name="splash_disc">#FF1D1A18</color>
-    <color name="splash_groove">#FF322E2B</color>
-    <color name="splash_label_ring">#FFFFF8F6</color>
-    <color name="splash_sheen">#FF4D4742</color>
 </resources>

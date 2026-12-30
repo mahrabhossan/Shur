@@ -13,6 +13,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -72,13 +73,20 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import android.os.SystemClock
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -147,15 +155,52 @@ fun LyricsScreen(
     val track = playbackState.currentTrack
     var showSearchSheet by remember { mutableStateOf(false) }
 
-    // High-frequency local position clock ONLY active while LyricsScreen is visible.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var resumeTick by remember { mutableIntStateOf(0) }
+    var pendingSeekTargetMs by remember(track?.id) { mutableLongStateOf(-1L) }
+    var pendingSeekUntilMs by remember(track?.id) { mutableLongStateOf(0L) }
+
+    // High-frequency local position clock (~200ms) active whenever LyricsScreen is visible
+    // in the foreground — runs even when paused so external seeks, speed changes, song changes,
+    // and app resume immediately update the highlighted lyric line.
     var livePositionMs by remember(track?.id) {
         mutableLongStateOf(currentPositionMsProvider())
     }
-    LaunchedEffect(track?.id, playbackState.isPlaying) {
-        livePositionMs = currentPositionMsProvider()
-        while (isActive && playbackState.isPlaying) {
-            delay(120L)
-            livePositionMs = currentPositionMsProvider()
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                livePositionMs = currentPositionMsProvider()
+                resumeTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(
+        lifecycleOwner,
+        track?.id,
+        playbackState.isPlaying,
+        playbackState.playbackSpeed
+    ) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                val playerPos = currentPositionMsProvider()
+                val nowMs = SystemClock.elapsedRealtime()
+                livePositionMs = if (pendingSeekTargetMs >= 0L && nowMs < pendingSeekUntilMs) {
+                    if (kotlin.math.abs(playerPos - pendingSeekTargetMs) <= 600L) {
+                        pendingSeekTargetMs = -1L
+                        playerPos
+                    } else {
+                        pendingSeekTargetMs
+                    }
+                } else {
+                    pendingSeekTargetMs = -1L
+                    playerPos
+                }
+                delay(200L)
+            }
         }
     }
 
@@ -171,7 +216,7 @@ fun LyricsScreen(
         WindowInsets.displayCutout.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
     )
 
-    val activeLineIndex by remember(lyricsState.syncedLines, lyricsState.offsetMs, livePositionMs) {
+    val activeLineIndex by remember(lyricsState.syncedLines, lyricsState.offsetMs) {
         derivedStateOf {
             LyricsEngine.findActiveLineIndex(
                 lines = lyricsState.syncedLines,
@@ -293,7 +338,10 @@ fun LyricsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!lyricsState.hasSynced && lyricsState.hasPlain) {
-                        StatusChip(label = stringResource(R.string.lyrics_plain_badge))
+                        StatusChip(
+                            label = stringResource(R.string.lyrics_plain_badge),
+                            testTag = "lyrics_not_synced_badge"
+                        )
                     }
                     if (lyricsState.isFromCache) {
                         StatusChip(
@@ -382,12 +430,16 @@ fun LyricsScreen(
 
                     lyricsState.hasSynced -> {
                         SyncedLyricsList(
+                            trackId = track.id,
                             lines = lyricsState.syncedLines,
                             activeIndex = activeLineIndex,
+                            resumeTick = resumeTick,
                             glowColor = glowColor,
                             defaultFontFamily = contentFontFamily,
                             onLineClick = { line ->
                                 val targetMs = (line.timestampMs - lyricsState.offsetMs).coerceAtLeast(0L)
+                                pendingSeekTargetMs = targetMs
+                                pendingSeekUntilMs = SystemClock.elapsedRealtime() + 500L
                                 livePositionMs = targetMs
                                 onSeekToMs(targetMs)
                             }
@@ -646,37 +698,91 @@ private fun BlurredArtworkBackground(
 
 @Composable
 private fun SyncedLyricsList(
+    trackId: String,
     lines: List<LyricLine>,
     activeIndex: Int,
+    resumeTick: Int,
     glowColor: Color,
     defaultFontFamily: FontFamily,
     onLineClick: (LyricLine) -> Unit
 ) {
     val listState = rememberLazyListState()
     val density = LocalDensity.current
-    var userScrolledAway by remember { mutableStateOf(false) }
+    var isUserDragging by remember(trackId, lines) { mutableStateOf(false) }
+    var pauseAutoScroll by remember(trackId, lines) { mutableStateOf(false) }
+    var dragEndEpoch by remember(trackId, lines) { mutableIntStateOf(0) }
+    var hasCenteredOnce by remember(trackId, lines) { mutableStateOf(false) }
 
-    // Pause auto-scroll briefly while the user explores other lines manually.
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
-            userScrolledAway = true
-        } else if (userScrolledAway) {
-            delay(3_200L)
-            userScrolledAway = false
+    // Detect ONLY real user drag gestures so programmatic animateScrollToItem never cancels itself.
+    LaunchedEffect(listState, trackId, lines) {
+        listState.interactionSource.interactions.collect { interaction ->
+            when (interaction) {
+                is DragInteraction.Start -> {
+                    isUserDragging = true
+                    pauseAutoScroll = true
+                }
+                is DragInteraction.Stop, is DragInteraction.Cancel -> {
+                    isUserDragging = false
+                    dragEndEpoch++
+                }
+            }
+        }
+    }
+
+    // Resume auto-scroll 3 seconds after manual scrolling & fling momentum stop.
+    LaunchedEffect(pauseAutoScroll, isUserDragging, listState.isScrollInProgress, dragEndEpoch) {
+        if (pauseAutoScroll && !isUserDragging && !listState.isScrollInProgress) {
+            delay(3_000L)
+            pauseAutoScroll = false
+        }
+    }
+
+    // When returning to the app, clear any stale pause so the current line recenters immediately.
+    LaunchedEffect(resumeTick) {
+        if (resumeTick > 0) {
+            pauseAutoScroll = false
         }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val topPad = (maxHeight * 0.30f).coerceAtLeast(100.dp)
-        val bottomPad = (maxHeight * 0.42f).coerceAtLeast(140.dp)
-        val scrollOffsetPx = with(density) { (maxHeight * 0.24f).roundToPx() }
+        val topPad = (maxHeight / 2f).coerceAtLeast(120.dp)
+        val bottomPad = (maxHeight / 2f).coerceAtLeast(120.dp)
+        val topPadPx = with(density) { topPad.roundToPx() }
+        val fallbackViewportPx = with(density) { maxHeight.roundToPx() }
+        val fallbackItemHeightPx = with(density) { 56.dp.roundToPx() }
 
-        LaunchedEffect(activeIndex, userScrolledAway) {
-            if (activeIndex in lines.indices && !userScrolledAway) {
-                listState.animateScrollToItem(
-                    index = activeIndex,
-                    scrollOffset = -scrollOffsetPx
-                )
+        LaunchedEffect(trackId, lines, activeIndex, pauseAutoScroll, resumeTick, fallbackViewportPx) {
+            if (pauseAutoScroll) return@LaunchedEffect
+            val targetIndex = if (activeIndex in lines.indices) activeIndex else 0
+            if (targetIndex !in lines.indices) return@LaunchedEffect
+
+            val layoutInfo = listState.layoutInfo
+            val viewportHeightPx = layoutInfo.viewportSize.height.takeIf { it > 0 }
+                ?: fallbackViewportPx
+            val beforePadPx = layoutInfo.beforeContentPadding.takeIf { it > 0 } ?: topPadPx
+            val visibleItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+            val estimatedItemPx = visibleItem?.size ?: fallbackItemHeightPx
+            val centerScrollOffset = (beforePadPx + (estimatedItemPx / 2) - (viewportHeightPx / 2))
+                .coerceAtLeast(0)
+
+            if (!hasCenteredOnce) {
+                hasCenteredOnce = true
+                listState.scrollToItem(index = targetIndex, scrollOffset = centerScrollOffset)
+            } else {
+                listState.animateScrollToItem(index = targetIndex, scrollOffset = centerScrollOffset)
+            }
+
+            // Refine once laid out so tall multi-line or Bangla lyrics land precisely in the centre.
+            val updatedLayout = listState.layoutInfo
+            val measuredItem = updatedLayout.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+            if (measuredItem != null && kotlin.math.abs(measuredItem.size - estimatedItemPx) > 4) {
+                val actualViewportPx = updatedLayout.viewportSize.height.takeIf { it > 0 }
+                    ?: viewportHeightPx
+                val actualBeforePadPx = updatedLayout.beforeContentPadding.takeIf { it > 0 }
+                    ?: beforePadPx
+                val refinedScrollOffset = (actualBeforePadPx + (measuredItem.size / 2) - (actualViewportPx / 2))
+                    .coerceAtLeast(0)
+                listState.animateScrollToItem(index = targetIndex, scrollOffset = refinedScrollOffset)
             }
         }
 
@@ -780,7 +886,7 @@ private fun SyncedLyricsList(
                             interactionSource = interactionSource,
                             indication = null
                         ) {
-                            userScrolledAway = false
+                            pauseAutoScroll = false
                             onLineClick(line)
                         }
                         .padding(vertical = 4.dp)
@@ -815,7 +921,7 @@ private fun SyncedLyricsList(
 
         // Floating resync pill when user scrolls away manually
         AnimatedVisibility(
-            visible = userScrolledAway && activeIndex in lines.indices,
+            visible = pauseAutoScroll && activeIndex in lines.indices,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(140)),
             modifier = Modifier
@@ -827,7 +933,7 @@ private fun SyncedLyricsList(
                     .heightIn(min = 48.dp)
                     .clip(CircleShape)
                     .background(glowColor)
-                    .clickable { userScrolledAway = false }
+                    .clickable { pauseAutoScroll = false }
                     .padding(horizontal = 16.dp)
                     .testTag("lyrics_resync_button"),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1031,13 +1137,15 @@ private fun TimingOffsetButton(
 @Composable
 private fun StatusChip(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    testTag: String? = null
 ) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.14f))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .then(if (testTag != null) Modifier.testTag(testTag) else Modifier),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

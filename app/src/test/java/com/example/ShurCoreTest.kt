@@ -798,6 +798,13 @@ class ShurCoreTest {
 
         assertEquals(2, YouTubeAudioSource.MAX_STREAM_RETRIES)
         assertEquals(2, YouTubeAudioSource.MIN_SUGGESTION_CHARS)
+
+        val botBlock = org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException("Sign in to confirm")
+        assertFalse(YouTubeAudioSource.isRetryableError(botBlock))
+        assertTrue(YouTubeAudioSource.isRetryableError(java.io.IOException("transient")))
+        val botMessage = YouTubeAudioSource.friendlyErrorMessage(botBlock)
+        assertTrue(botMessage.contains("blocked anonymous playback", ignoreCase = true))
+
         val online = OnlineUiState()
         assertTrue(online.suggestions.isEmpty())
         assertFalse(online.isLoadingSuggestions)

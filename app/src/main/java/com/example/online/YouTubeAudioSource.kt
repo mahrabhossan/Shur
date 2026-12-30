@@ -18,6 +18,7 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException
 import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
@@ -75,7 +76,11 @@ object YouTubeAudioSource {
 
     sealed class Outcome<out T> {
         data class Success<T>(val value: T) : Outcome<T>()
-        data class Failure(val message: String, val httpStatusCode: Int? = null) : Outcome<Nothing>()
+        data class Failure(
+            val message: String,
+            val httpStatusCode: Int? = null,
+            val isRetryable: Boolean = true
+        ) : Outcome<Nothing>()
     }
 
     sealed class NetworkCheck {
@@ -168,6 +173,14 @@ object YouTubeAudioSource {
         return null
     }
 
+    /** Returns false for errors that retrying immediately cannot fix (e.g. YouTube anti-bot IP block). */
+    fun isRetryableError(error: Throwable): Boolean = when (error) {
+        is SignInConfirmNotBotException,
+        is ReCaptchaException,
+        is ContentNotAvailableException -> false
+        else -> true
+    }
+
     /**
      * Step 1: Checks whether the app is allowed to use the network right now.
      * Respects the user's "Wi-Fi only" toggle before searching or streaming audio.
@@ -223,7 +236,7 @@ object YouTubeAudioSource {
         }
 
         when (val check = checkNetwork(context, wifiOnly)) {
-            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message, isRetryable = false)
             NetworkCheck.Allowed -> Unit
         }
 
@@ -244,7 +257,7 @@ object YouTubeAudioSource {
                 "YouTube suggestions failed for query='$cleanQuery' httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
                 e
             )
-            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode, isRetryableError(e))
         }
     }
 
@@ -263,7 +276,7 @@ object YouTubeAudioSource {
         }
 
         when (val check = checkNetwork(context, wifiOnly)) {
-            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message, isRetryable = false)
             NetworkCheck.Allowed -> Unit
         }
 
@@ -296,7 +309,7 @@ object YouTubeAudioSource {
                 "YouTube search failed for query='$cleanQuery' httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
                 e
             )
-            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode, isRetryableError(e))
         }
     }
 
@@ -326,7 +339,7 @@ object YouTubeAudioSource {
         forceRefresh: Boolean = false
     ): Outcome<ResolvedAudioStream> = withContext(Dispatchers.IO) {
         when (val check = checkNetwork(context, wifiOnly)) {
-            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message, isRetryable = false)
             NetworkCheck.Allowed -> Unit
         }
 
@@ -366,9 +379,9 @@ object YouTubeAudioSource {
                 t
             )
             val failure = if (t is Exception) {
-                Outcome.Failure(friendlyErrorMessage(t, httpCode), httpCode)
+                Outcome.Failure(friendlyErrorMessage(t, httpCode), httpCode, isRetryableError(t))
             } else {
-                Outcome.Failure("Could not load song from YouTube.", httpCode)
+                Outcome.Failure("Could not load song from YouTube.", httpCode, isRetryable = true)
             }
             deferred.complete(failure)
             failure
@@ -447,6 +460,12 @@ object YouTubeAudioSource {
                 "Resolved audio stream for ${track.id}: format=${bestAudio.format?.suffix} bitrate=${bestAudio.averageBitrate} delivery=${bestAudio.deliveryMethod} ttlSec=${(expiresAtMs - nowMs) / 1000}"
             )
             Outcome.Success(resolved)
+        } catch (e: SignInConfirmNotBotException) {
+            Log.w(
+                TAG,
+                "YouTube blocked anonymous playback (SignInConfirmNotBotException) for track=${track.id} url=$watchUrl"
+            )
+            Outcome.Failure(friendlyErrorMessage(e, null), httpStatusCode = null, isRetryable = false)
         } catch (e: Exception) {
             val httpCode = extractHttpStatusCode(e)
             Log.e(
@@ -454,7 +473,7 @@ object YouTubeAudioSource {
                 "Audio stream extraction failed for track=${track.id} url=$watchUrl httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
                 e
             )
-            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode, isRetryableError(e))
         }
     }
 
@@ -468,7 +487,7 @@ object YouTubeAudioSource {
         wifiOnly: Boolean
     ): Outcome<List<Track>> = withContext(Dispatchers.IO) {
         when (val check = checkNetwork(context, wifiOnly)) {
-            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message, isRetryable = false)
             NetworkCheck.Allowed -> Unit
         }
 
@@ -478,7 +497,7 @@ object YouTubeAudioSource {
         }
 
         val watchUrl = resolveWatchUrl(track)
-            ?: return@withContext Outcome.Failure("Invalid YouTube track link.")
+            ?: return@withContext Outcome.Failure("Invalid YouTube track link.", isRetryable = false)
 
         try {
             ensureInitialized()
@@ -487,10 +506,16 @@ object YouTubeAudioSource {
 
             val related = extractRelatedTracks(extractor, excludeId = track.id)
             if (related.isEmpty()) {
-                return@withContext Outcome.Failure("No similar songs found for \"${track.title}\".")
+                return@withContext Outcome.Failure("No similar songs found for \"${track.title}\".", isRetryable = false)
             }
             relatedCache[track.id] = related
             Outcome.Success(related)
+        } catch (e: SignInConfirmNotBotException) {
+            Log.w(
+                TAG,
+                "Related tracks blocked by YouTube bot check for track=${track.id}"
+            )
+            Outcome.Failure(friendlyErrorMessage(e, null), httpStatusCode = null, isRetryable = false)
         } catch (e: Exception) {
             val httpCode = extractHttpStatusCode(e)
             Log.e(
@@ -498,7 +523,7 @@ object YouTubeAudioSource {
                 "Related tracks lookup failed for track=${track.id} httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
                 e
             )
-            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode, isRetryableError(e))
         }
     }
 
@@ -609,9 +634,11 @@ object YouTubeAudioSource {
     /**
      * Step 6: Converts technical exceptions into short, plain-language error messages.
      */
-    private fun friendlyErrorMessage(error: Throwable, httpCode: Int? = null): String {
+    fun friendlyErrorMessage(error: Throwable, httpCode: Int? = null): String {
         val codeSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
         return when (error) {
+            is SignInConfirmNotBotException ->
+                "YouTube blocked anonymous playback from this network. Switch Wi-Fi/mobile data, turn off VPN, or try again later."
             is ReCaptchaException -> "YouTube temporarily rate-limited requests$codeSuffix. Try again shortly."
             is UnknownHostException -> "No internet connection. Check Wi-Fi or mobile data."
             is SocketTimeoutException -> "YouTube took too long to respond. Try again."
@@ -642,6 +669,45 @@ object YouTubeAudioSource {
         private val userAgent =
             "Mozilla/5.0 (Windows NT 10.0; rv:128.0) Gecko/20100101 Firefox/128.0"
         private val maxRedirects = 5
+        private val maxCookies = 64
+        private val sessionCookies = ConcurrentHashMap<String, String>()
+
+        private fun buildCookieHeader(explicitCookie: String?): String? {
+            if (sessionCookies.isEmpty()) return explicitCookie
+            val merged = LinkedHashMap<String, String>()
+            for ((name, value) in sessionCookies) {
+                merged[name] = value
+            }
+            if (!explicitCookie.isNullOrBlank()) {
+                for (pair in explicitCookie.split(';')) {
+                    val idx = pair.indexOf('=')
+                    if (idx > 0) {
+                        merged[pair.substring(0, idx).trim()] = pair.substring(idx + 1).trim()
+                    }
+                }
+            }
+            return merged.entries.joinToString("; ") { "${it.key}=${it.value}" }.ifBlank { null }
+        }
+
+        private fun storeSetCookies(host: String?, headers: Map<String, List<String>>) {
+            if (host == null || !host.endsWith("youtube.com", ignoreCase = true)) return
+            val setCookies = headers.entries
+                .firstOrNull { it.key.equals("Set-Cookie", ignoreCase = true) }
+                ?.value ?: return
+            for (header in setCookies) {
+                val firstPart = header.substringBefore(';').trim()
+                val idx = firstPart.indexOf('=')
+                if (idx <= 0) continue
+                val name = firstPart.substring(0, idx).trim()
+                val value = firstPart.substring(idx + 1).trim()
+                if (name.isEmpty()) continue
+                if (value.isEmpty() || header.contains("Max-Age=0", ignoreCase = true)) {
+                    sessionCookies.remove(name)
+                } else if (sessionCookies.size < maxCookies || sessionCookies.containsKey(name)) {
+                    sessionCookies[name] = value
+                }
+            }
+        }
 
         override fun execute(request: Request): Response {
             var currentUrl = request.url()
@@ -650,7 +716,9 @@ object YouTubeAudioSource {
             var redirects = 0
 
             while (true) {
-                val connection = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                val parsedUrl = URL(currentUrl)
+                val isYouTubeHost = parsedUrl.host.endsWith("youtube.com", ignoreCase = true)
+                val connection = (parsedUrl.openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     requestMethod = method
                     connectTimeout = 15_000
@@ -658,11 +726,24 @@ object YouTubeAudioSource {
                     setRequestProperty("User-Agent", userAgent)
                     setRequestProperty("Accept-Encoding", "gzip")
 
+                    var explicitCookie: String? = null
                     for ((name, values) in request.headers()) {
                         if (values.isNotEmpty()) {
-                            // Preserve exact header list passed by NewPipeExtractor (e.g. cookies/consent).
-                            setRequestProperty(name, values.joinToString("; "))
+                            if (name.equals("Cookie", ignoreCase = true)) {
+                                explicitCookie = values.joinToString("; ")
+                            } else {
+                                setRequestProperty(name, values.joinToString(", "))
+                            }
                         }
+                    }
+
+                    val finalCookie = if (isYouTubeHost) {
+                        buildCookieHeader(explicitCookie)
+                    } else {
+                        explicitCookie
+                    }
+                    if (!finalCookie.isNullOrBlank()) {
+                        setRequestProperty("Cookie", finalCookie)
                     }
 
                     if (bodyBytes != null && bodyBytes.isNotEmpty()) {
@@ -674,12 +755,16 @@ object YouTubeAudioSource {
 
                 try {
                     val code = connection.responseCode
+                    val responseHeaders = connection.headerFields
+                        .filterKeys { it != null }
+                        .mapKeys { it.key!! }
+                    storeSetCookies(parsedUrl.host, responseHeaders)
 
                     // Follow redirects manually so we know the final URL for Response.latestUrl.
                     if (code in setOf(301, 302, 303, 307, 308) && redirects < maxRedirects) {
                         val location = connection.getHeaderField("Location")
                         if (!location.isNullOrBlank()) {
-                            currentUrl = URL(URL(currentUrl), location).toString()
+                            currentUrl = URL(parsedUrl, location).toString()
                             if (code == 303 && method == "POST") {
                                 method = "GET"
                             }
@@ -700,10 +785,6 @@ object YouTubeAudioSource {
                     }
 
                     val message = connection.responseMessage.orEmpty()
-                    val responseHeaders = connection.headerFields
-                        .filterKeys { it != null }
-                        .mapKeys { it.key!! }
-
                     val rawStream = if (code >= 400) connection.errorStream else connection.inputStream
                     val responseBody = if (rawStream != null) {
                         val isGzip = connection.contentEncoding.equals("gzip", ignoreCase = true)

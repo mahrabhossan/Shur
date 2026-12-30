@@ -318,7 +318,7 @@
     <string name="lyrics_error_body">Check your internet connection or try searching manually.</string>
     <string name="lyrics_search_manually">Search manually</string>
     <string name="lyrics_retry">Retry</string>
-    <string name="lyrics_plain_badge">Plain lyrics</string>
+    <string name="lyrics_plain_badge">Not synced</string>
     <string name="lyrics_cached_badge">Saved offline</string>
     <string name="lyrics_instrumental_title">Instrumental track</string>
     <string name="lyrics_instrumental_body">This song has no vocals to display.</string>

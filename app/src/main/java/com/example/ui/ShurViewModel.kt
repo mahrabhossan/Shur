@@ -151,7 +151,8 @@ data class ThemeUiState(
         ShurStyleId.WARM_PAPER,
         ShurPresets.defaultPresetIdForStyle(ShurStyleId.WARM_PAPER)
     ),
-    val generationState: ThemeGenerationUiState = ThemeGenerationUiState.Idle
+    val generationState: ThemeGenerationUiState = ThemeGenerationUiState.Idle,
+    val hasLoadedTheme: Boolean = false
 ) {
     val isAutoDaytime: Boolean
         get() = ShurPresets.isDaytime(currentHourOfDay)
@@ -210,7 +211,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
             customTheme = customSpec,
             currentHourOfDay = hour,
             activeSpec = resolved,
-            generationState = genState
+            generationState = genState,
+            hasLoadedTheme = true
         )
     }.flowOn(Dispatchers.Default)
         .stateIn(
@@ -1549,9 +1551,15 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     fun currentPlaybackPositionMs(): Long {
         val controller = mediaController
+        val expectedId = _playbackState.value.currentTrackId
         if (controller != null) {
             return try {
-                controller.currentPosition.coerceAtLeast(0L)
+                val activeMediaId = controller.currentMediaItem?.mediaId
+                if (expectedId != null && activeMediaId != null && activeMediaId != expectedId) {
+                    0L
+                } else {
+                    controller.currentPosition.coerceAtLeast(0L)
+                }
             } catch (_: Exception) {
                 _playbackProgress.value.positionSeconds * 1_000L
             }
@@ -3120,8 +3128,11 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                             lastHttpCode = outcome.httpStatusCode
                             Log.w(
                                 "ShurViewModel",
-                                "Stream resolution failed for ${track.id} (attempt $attempt, httpCode=${lastHttpCode ?: "none"}): ${outcome.message}"
+                                "Stream resolution failed for ${track.id} (attempt $attempt, retryable=${outcome.isRetryable}, httpCode=${lastHttpCode ?: "none"}): ${outcome.message}"
                             )
+                            if (!outcome.isRetryable) {
+                                break
+                            }
                         }
 
                         is YouTubeAudioSource.Outcome.Success -> {
@@ -3201,9 +3212,9 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 val finalMessage = lastFailureMessage ?: "Could not stream \"${track.title}\"."
-                Log.e(
+                Log.w(
                     "ShurViewModel",
-                    "Giving up on YouTube stream for ${track.id} after ${YouTubeAudioSource.MAX_STREAM_RETRIES} retries (httpCode=${lastHttpCode ?: "none"}): $finalMessage"
+                    "Stopped YouTube stream attempts for ${track.id} (httpCode=${lastHttpCode ?: "none"}): $finalMessage"
                 )
                 _onlineState.value = _onlineState.value.copy(
                     loadingTrackId = null,
@@ -3249,11 +3260,11 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 is YouTubeAudioSource.Outcome.Failure -> {
                     val attemptsUsed = onlineRetryCounts[trackId] ?: 0
                     val httpCode = outcome.httpStatusCode ?: causeHttpCode
-                    Log.e(
+                    Log.w(
                         "ShurViewModel",
-                        "Fresh URL retry failed for $trackId (attempt $attemptsUsed/${YouTubeAudioSource.MAX_STREAM_RETRIES}, httpCode=${httpCode ?: "none"}): ${outcome.message}"
+                        "Fresh URL retry failed for $trackId (attempt $attemptsUsed/${YouTubeAudioSource.MAX_STREAM_RETRIES}, retryable=${outcome.isRetryable}, httpCode=${httpCode ?: "none"}): ${outcome.message}"
                     )
-                    if (attemptsUsed < YouTubeAudioSource.MAX_STREAM_RETRIES) {
+                    if (outcome.isRetryable && attemptsUsed < YouTubeAudioSource.MAX_STREAM_RETRIES) {
                         delay(350L)
                         retryOnlineStreamWithFreshUrl(
                             trackId = trackId,
@@ -3262,8 +3273,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                             causeHttpCode = httpCode
                         )
                     } else {
-                        val httpSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
-                        val msg = "Could not stream \"${track.title}\"$httpSuffix. Try playing it again."
+                        val msg = outcome.message.ifBlank {
+                            val httpSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
+                            "Could not stream \"${track.title}\"$httpSuffix. Try playing it again."
+                        }
                         _onlineState.value = _onlineState.value.copy(loadingTrackId = null, errorMessage = msg)
                         _playbackState.value = _playbackState.value.copy(isBuffering = false)
                         _playbackErrors.tryEmit(msg)
