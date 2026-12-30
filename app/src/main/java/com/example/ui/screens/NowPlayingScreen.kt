@@ -1,9 +1,17 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +62,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +90,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.state.FocusTimerState
+import com.example.core.state.PlaybackProgressState
 import com.example.core.state.PlaybackState
 import com.example.core.state.RepeatMode
 import com.example.core.state.SleepTimerEngine
@@ -97,6 +108,7 @@ import com.example.ui.components.CalmQueueBottomSheet
 import com.example.ui.components.HeroAlbumArtwork
 import com.example.ui.components.PlaybackSpeedBottomSheet
 import com.example.ui.components.SleepTimerBottomSheet
+import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 
@@ -122,7 +134,11 @@ fun NowPlayingScreen(
     onPlayCalmQueue: () -> Unit,
     onSelectQueueTrack: (String) -> Unit,
     onRemoveQueueTrack: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    playbackProgress: PlaybackProgressState = PlaybackProgressState(
+        positionSeconds = playbackState.positionSeconds,
+        durationSeconds = playbackState.durationSeconds
+    )
 ) {
     BackHandler(onBack = onCollapse)
 
@@ -133,6 +149,14 @@ fun NowPlayingScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
+
+    val safeCollapse = rememberThrottledAction(cooldownMs = 350L, onAction = onCollapse)
+    val safeOpenFocus = rememberThrottledAction(cooldownMs = 350L, onAction = onOpenFocus)
+    val safePrevious = rememberThrottledAction(cooldownMs = 260L, onAction = onPrevious)
+    val safeNext = rememberThrottledAction(cooldownMs = 260L, onAction = onNext)
+    val safeToggleBookmark = rememberThrottledAction<String>(cooldownMs = 250L, onAction = onToggleBookmark)
+    val safePlaySimilar = rememberThrottledAction<String>(cooldownMs = 400L, onAction = onPlaySimilar)
+    val safeCancelSleep = rememberThrottledAction(cooldownMs = 300L, onAction = onCancelSleepTimer)
 
     val topSafeInsets = WindowInsets.statusBars.union(
         WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
@@ -164,7 +188,7 @@ fun NowPlayingScreen(
                         .size(48.dp)
                         .clip(CircleShape)
                         .background(colors.surfaceContainer)
-                        .clickable(onClick = onCollapse)
+                        .clickable(onClick = safeCollapse)
                         .testTag("now_playing_collapse_button"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -215,7 +239,7 @@ fun NowPlayingScreen(
                         .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .background(colors.accent)
-                        .clickable(onClick = onCollapse)
+                        .clickable(onClick = safeCollapse)
                         .padding(horizontal = 24.dp)
                         .testTag("now_playing_go_library_button"),
                     horizontalArrangement = Arrangement.Center,
@@ -297,7 +321,7 @@ fun NowPlayingScreen(
                     OverlayIconButton(
                         icon = Icons.Filled.KeyboardArrowDown,
                         contentDescription = stringResource(R.string.now_playing_collapse_desc),
-                        onClick = onCollapse,
+                        onClick = safeCollapse,
                         testTag = "now_playing_collapse_button"
                     )
 
@@ -376,7 +400,7 @@ fun NowPlayingScreen(
                             .background(
                                 if (isBookmarked) colors.accentContainer else colors.surfaceContainer
                             )
-                            .clickable { onToggleBookmark(track.id) }
+                            .clickable { safeToggleBookmark(track.id) }
                             .testTag("now_playing_bookmark_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -389,39 +413,17 @@ fun NowPlayingScreen(
                     }
                 }
 
-                // Slim Seek Bar & Timecodes
-                Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                    SlimSeekBar(
-                        progress = playbackState.progressFraction,
-                        onSeek = onSeekToFraction,
-                        activeColor = colors.accent,
-                        inactiveColor = colors.surfaceContainerHighest,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("now_playing_seekbar")
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = TimeFormatter.formatDuration(
-                                playbackState.positionSeconds,
-                                zeroPadMinutes = spec.flags.zeroPaddedTime
-                            ),
-                            style = type.monoMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.onSurfaceVariant
-                        )
-                        Text(
-                            text = TimeFormatter.formatDuration(
-                                playbackState.activeDurationSeconds,
-                                zeroPadMinutes = spec.flags.zeroPaddedTime
-                            ),
-                            style = type.monoMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = colors.onSurfaceVariant
-                        )
-                    }
-                }
+                // Slim Seek Bar & Timecodes (isolated from outer screen recomposition)
+                NowPlayingSeekSection(
+                    progress = playbackProgress,
+                    trackDurationSeconds = track.durationSeconds,
+                    zeroPadMinutes = spec.flags.zeroPaddedTime,
+                    onSeekToFraction = onSeekToFraction,
+                    activeColor = colors.accent,
+                    inactiveColor = colors.surfaceContainerHighest,
+                    textColor = colors.onSurfaceVariant,
+                    monoStyle = type.monoMedium.copy(fontWeight = FontWeight.SemiBold)
+                )
 
                 // Transport Controls
                 Row(
@@ -446,7 +448,7 @@ fun NowPlayingScreen(
                             .size(skipButtonSize)
                             .clip(CircleShape)
                             .background(colors.surfaceContainer)
-                            .clickable(onClick = onPrevious)
+                            .clickable(onClick = safePrevious)
                             .testTag("now_playing_prev_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -475,15 +477,38 @@ fun NowPlayingScreen(
                             .testTag("now_playing_play_button"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = if (playbackState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = stringResource(
-                                if (playbackState.isPlaying) R.string.now_playing_pause_desc
-                                else R.string.now_playing_play_desc
-                            ),
-                            tint = colors.onAccent,
-                            modifier = Modifier.size(if (isCompactHeight) 32.dp else 36.dp)
-                        )
+                        val playVisualState = when {
+                            playbackState.isBuffering && !playbackState.isPlaying -> 0
+                            playbackState.isPlaying -> 1
+                            else -> 2
+                        }
+                        AnimatedContent(
+                            targetState = playVisualState,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(120))
+                            },
+                            label = "now_playing_play_icon"
+                        ) { state ->
+                            when (state) {
+                                0 -> CircularProgressIndicator(
+                                    color = colors.onAccent,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(if (isCompactHeight) 24.dp else 28.dp)
+                                )
+                                1 -> Icon(
+                                    imageVector = Icons.Filled.Pause,
+                                    contentDescription = stringResource(R.string.now_playing_pause_desc),
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(if (isCompactHeight) 32.dp else 36.dp)
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.Filled.PlayArrow,
+                                    contentDescription = stringResource(R.string.now_playing_play_desc),
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(if (isCompactHeight) 32.dp else 36.dp)
+                                )
+                            }
+                        }
                     }
 
                     Box(
@@ -491,7 +516,7 @@ fun NowPlayingScreen(
                             .size(skipButtonSize)
                             .clip(CircleShape)
                             .background(colors.surfaceContainer)
-                            .clickable(onClick = onNext)
+                            .clickable(onClick = safeNext)
                             .testTag("now_playing_next_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -541,20 +566,33 @@ fun NowPlayingScreen(
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .background(colors.accent)
-                                .clickable { onPlaySimilar(track.id) }
+                                .clickable(enabled = !playbackState.isLoadingSimilar) {
+                                    safePlaySimilar(track.id)
+                                }
                                 .padding(horizontal = 16.dp)
                                 .testTag("now_playing_play_similar_button"),
                             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.GraphicEq,
-                                contentDescription = null,
-                                tint = colors.onAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (playbackState.isLoadingSimilar) {
+                                CircularProgressIndicator(
+                                    color = colors.onAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Text(
-                                text = stringResource(R.string.now_playing_play_similar),
+                                text = stringResource(
+                                    if (playbackState.isLoadingSimilar) R.string.now_playing_similar_loading
+                                    else R.string.now_playing_play_similar
+                                ),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 color = colors.onAccent,
                                 maxLines = 1,
@@ -574,7 +612,7 @@ fun NowPlayingScreen(
                                         Modifier
                                     }
                                 )
-                                .clickable(onClick = onOpenFocus)
+                                .clickable(onClick = safeOpenFocus)
                                 .padding(horizontal = 14.dp)
                                 .testTag("now_playing_focus_pill"),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -696,7 +734,11 @@ fun NowPlayingScreen(
                             )
                         }
 
-                        if (sleepTimer.isActive) {
+                        AnimatedVisibility(
+                            visible = sleepTimer.isActive,
+                            enter = fadeIn(tween(160)) + scaleIn(initialScale = 0.88f, animationSpec = tween(160)),
+                            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.88f, animationSpec = tween(140))
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
@@ -709,7 +751,7 @@ fun NowPlayingScreen(
                                             Modifier
                                         }
                                     )
-                                    .clickable(onClick = onCancelSleepTimer)
+                                    .clickable(onClick = safeCancelSleep)
                                     .testTag("now_playing_sleep_cancel_button"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -766,6 +808,52 @@ fun NowPlayingScreen(
             onCancel = onCancelSleepTimer,
             onDismiss = { showSleepSheet = false }
         )
+    }
+}
+
+@Composable
+private fun NowPlayingSeekSection(
+    progress: PlaybackProgressState,
+    trackDurationSeconds: Int,
+    zeroPadMinutes: Boolean,
+    onSeekToFraction: (Float) -> Unit,
+    activeColor: Color,
+    inactiveColor: Color,
+    textColor: Color,
+    monoStyle: TextStyle
+) {
+    val activeDurationSeconds = progress.durationSeconds.takeIf { it > 0 } ?: trackDurationSeconds
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        SlimSeekBar(
+            progress = progress.progressFraction(trackDurationSeconds),
+            onSeek = onSeekToFraction,
+            activeColor = activeColor,
+            inactiveColor = inactiveColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("now_playing_seekbar")
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = TimeFormatter.formatDuration(
+                    progress.positionSeconds,
+                    zeroPadMinutes = zeroPadMinutes
+                ),
+                style = monoStyle,
+                color = textColor
+            )
+            Text(
+                text = TimeFormatter.formatDuration(
+                    activeDurationSeconds,
+                    zeroPadMinutes = zeroPadMinutes
+                ),
+                style = monoStyle,
+                color = textColor
+            )
+        }
     }
 }
 

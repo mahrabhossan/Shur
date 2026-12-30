@@ -22,8 +22,11 @@ import com.example.core.state.ListeningEventType
 import com.example.core.state.NoiseLevel
 import com.example.core.state.RecognitionTrial
 import com.example.core.state.TrackAudioFeatures
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 const val CURRENT_FINGERPRINT_VERSION = 1
 
@@ -394,32 +397,33 @@ class AudioAnalysisRepository(context: Context) {
     private val listeningEventDao = db.listeningEventDao()
     private val focusSessionDao = db.focusSessionDao()
 
-    val featuresMap: Flow<Map<String, TrackAudioFeatures>> = dao.observeAll().map { rows ->
-        rows.associate { it.trackId to it.toDomain() }
-    }
+    val featuresMap: Flow<Map<String, TrackAudioFeatures>> = dao.observeAll()
+        .map { rows -> rows.associate { it.trackId to it.toDomain() } }
+        .flowOn(Dispatchers.Default)
 
     val indexedTrackCount: Flow<Int> = fingerprintDao.observeIndexedTrackCount()
 
-    val recognitionTrials: Flow<List<RecognitionTrial>> = trialDao.observeAll().map { rows ->
-        rows.map { it.toDomain() }
-    }
+    val recognitionTrials: Flow<List<RecognitionTrial>> = trialDao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
 
-    val listeningEvents: Flow<List<ListeningEvent>> = listeningEventDao.observeAll().map { rows ->
-        rows.map { it.toDomain() }
-    }
+    val listeningEvents: Flow<List<ListeningEvent>> = listeningEventDao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
 
-    val focusSessions: Flow<List<FocusSessionRecord>> = focusSessionDao.observeAll().map { rows ->
-        rows.map { it.toDomain() }
-    }
+    val focusSessions: Flow<List<FocusSessionRecord>> = focusSessionDao.observeAll()
+        .map { rows -> rows.map { it.toDomain() } }
+        .flowOn(Dispatchers.Default)
 
-    suspend fun getCachedEntitiesById(): Map<String, AudioFeatureEntity> =
+    suspend fun getCachedEntitiesById(): Map<String, AudioFeatureEntity> = withContext(Dispatchers.IO) {
         dao.getAll().associateBy { it.trackId }
+    }
 
     suspend fun saveAnalysisAndFingerprints(
         track: Track,
         features: TrackAudioFeatures,
         fingerprints: List<FingerprintHash>
-    ) {
+    ) = withContext(Dispatchers.IO) {
         val entities = fingerprints.map { fp ->
             AudioFingerprintEntity(
                 trackId = track.id,
@@ -448,8 +452,8 @@ class AudioAnalysisRepository(context: Context) {
      */
     suspend fun findFingerprintMatches(
         queryHashes: List<FingerprintHash>
-    ): List<Pair<String, FingerprintHash>> {
-        if (queryHashes.isEmpty()) return emptyList()
+    ): List<Pair<String, FingerprintHash>> = withContext(Dispatchers.IO) {
+        if (queryHashes.isEmpty()) return@withContext emptyList()
         val uniqueHashes = queryHashes.map { it.hash }.distinct()
         val results = ArrayList<Pair<String, FingerprintHash>>()
         for (chunk in uniqueHashes.chunked(900)) {
@@ -458,10 +462,10 @@ class AudioAnalysisRepository(context: Context) {
                 results.add(row.trackId to FingerprintHash(hash = row.hash, timeFrame = row.timeFrame))
             }
         }
-        return results
+        results
     }
 
-    suspend fun pruneDeletedTracks(validTrackIds: Set<String>) {
+    suspend fun pruneDeletedTracks(validTrackIds: Set<String>) = withContext(Dispatchers.IO) {
         val existing = dao.getAll()
         existing.forEach { entity ->
             if (entity.trackId !in validTrackIds) {
@@ -471,7 +475,7 @@ class AudioAnalysisRepository(context: Context) {
         }
     }
 
-    suspend fun saveTrial(trial: RecognitionTrial): RecognitionTrial {
+    suspend fun saveTrial(trial: RecognitionTrial): RecognitionTrial = withContext(Dispatchers.IO) {
         val id = trialDao.insert(
             RecognitionTrialEntity(
                 timestampMs = trial.timestampMs,
@@ -486,18 +490,18 @@ class AudioAnalysisRepository(context: Context) {
                 confidence = trial.confidence
             )
         )
-        return trial.copy(id = id)
+        trial.copy(id = id)
     }
 
-    suspend fun deleteTrial(id: Long) {
+    suspend fun deleteTrial(id: Long) = withContext(Dispatchers.IO) {
         trialDao.deleteById(id)
     }
 
-    suspend fun clearTrials() {
+    suspend fun clearTrials() = withContext(Dispatchers.IO) {
         trialDao.deleteAll()
     }
 
-    suspend fun recordListeningEvent(event: ListeningEvent) {
+    suspend fun recordListeningEvent(event: ListeningEvent) = withContext(Dispatchers.IO) {
         listeningEventDao.insert(
             ListeningEventEntity(
                 timestampMs = event.timestampMs,
@@ -513,7 +517,7 @@ class AudioAnalysisRepository(context: Context) {
         )
     }
 
-    suspend fun recordFocusSession(session: FocusSessionRecord) {
+    suspend fun recordFocusSession(session: FocusSessionRecord) = withContext(Dispatchers.IO) {
         focusSessionDao.insert(
             FocusSessionEntity(
                 startedAtMs = session.startedAtMs,
@@ -527,7 +531,7 @@ class AudioAnalysisRepository(context: Context) {
         )
     }
 
-    suspend fun clearListeningStats() {
+    suspend fun clearListeningStats() = withContext(Dispatchers.IO) {
         listeningEventDao.deleteAll()
         focusSessionDao.deleteAll()
     }

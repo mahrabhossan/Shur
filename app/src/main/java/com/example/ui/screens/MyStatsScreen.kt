@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Spa
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +67,7 @@ import com.example.core.state.HourlyListeningPoint
 import com.example.core.state.MyStatsSummary
 import com.example.core.state.SongStats
 import com.example.core.state.WeeklyFocusDay
+import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 import java.util.Locale
@@ -75,7 +78,8 @@ fun MyStatsScreen(
     onBack: () -> Unit,
     onExportCsv: (Uri) -> Unit,
     onClearStats: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isExportingCsv: Boolean = false
 ) {
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
@@ -84,10 +88,16 @@ fun MyStatsScreen(
 
     var showClearConfirm by remember { mutableStateOf(false) }
 
+    val safeBack = rememberThrottledAction(cooldownMs = 350L, onAction = onBack)
+    val safeClearStats = rememberThrottledAction(cooldownMs = 350L, onAction = onClearStats)
+
     val csvExportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
         if (uri != null) onExportCsv(uri)
+    }
+    val safeOpenCsvPicker = rememberThrottledAction(cooldownMs = 400L) {
+        csvExportLauncher.launch("shur_my_stats.csv")
     }
 
     val hasAnyData = summary.totalPlays > 0 ||
@@ -112,14 +122,14 @@ fun MyStatsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Top bar
-            item {
+            item(key = "stats_header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = safeBack,
                         modifier = Modifier.testTag("stats_back_button")
                     ) {
                         Icon(
@@ -148,14 +158,23 @@ fun MyStatsScreen(
                         )
                     }
                     IconButton(
-                        onClick = { csvExportLauncher.launch("shur_my_stats.csv") },
+                        onClick = safeOpenCsvPicker,
+                        enabled = !isExportingCsv,
                         modifier = Modifier.testTag("stats_export_icon_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = stringResource(R.string.stats_export_csv),
-                            tint = colors.accent
-                        )
+                        if (isExportingCsv) {
+                            CircularProgressIndicator(
+                                color = colors.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = stringResource(R.string.stats_export_csv),
+                                tint = colors.accent
+                            )
+                        }
                     }
                     IconButton(
                         onClick = { showClearConfirm = true },
@@ -270,25 +289,33 @@ fun MyStatsScreen(
             }
 
             // Bottom Export CSV pill button
-            item {
+            item(key = "stats_export_footer", contentType = "footer_button") {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .background(colors.accent)
-                        .clickable { csvExportLauncher.launch("shur_my_stats.csv") }
+                        .clickable(enabled = !isExportingCsv, onClick = safeOpenCsvPicker)
                         .padding(horizontal = 20.dp)
                         .testTag("stats_export_csv_button"),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Download,
-                        contentDescription = null,
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    if (isExportingCsv) {
+                        CircularProgressIndicator(
+                            color = colors.onAccent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Download,
+                            contentDescription = null,
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                     Text(
                         text = stringResource(R.string.stats_export_csv),
                         style = MaterialTheme.typography.labelLarge,
@@ -322,7 +349,7 @@ fun MyStatsScreen(
                 TextButton(
                     onClick = {
                         showClearConfirm = false
-                        onClearStats()
+                        safeClearStats()
                     },
                     modifier = Modifier.testTag("stats_clear_confirm_button")
                 ) {
@@ -836,74 +863,76 @@ private fun TopSongsCard(
             )
         } else {
             songs.forEachIndexed { index, song ->
-                val barRatio = (song.playCount.toFloat() / maxPlays.toFloat()).coerceIn(0.08f, 1f)
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(if (index == 0) colors.accent else colors.surfaceContainer)
-                                .border(
-                                    1.dp,
-                                    if (index == 0) colors.accent else colors.outlineVariant,
-                                    CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
+                key(song.trackId) {
+                    val barRatio = (song.playCount.toFloat() / maxPlays.toFloat()).coerceIn(0.08f, 1f)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "${index + 1}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (index == 0) colors.onAccent else colors.onSurface
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(if (index == 0) colors.accent else colors.surfaceContainer)
+                                    .border(
+                                        1.dp,
+                                        if (index == 0) colors.accent else colors.outlineVariant,
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${index + 1}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (index == 0) colors.onAccent else colors.onSurface
+                                )
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = song.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${song.artist} · " + stringResource(
+                                        R.string.stats_song_meta,
+                                        song.playCount,
+                                        song.skipCount,
+                                        formatCompactDuration(song.listenedSeconds)
+                                    ),
+                                    style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = song.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${song.artist} · " + stringResource(
-                                    R.string.stats_song_meta,
-                                    song.playCount,
-                                    song.skipCount,
-                                    formatCompactDuration(song.listenedSeconds)
-                                ),
-                                style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Clean theme-matched horizontal bar
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape)
-                            .background(colors.surfaceContainerHighest)
-                    ) {
+                        // Clean theme-matched horizontal bar
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(barRatio)
+                                .fillMaxWidth()
                                 .height(6.dp)
                                 .clip(CircleShape)
-                                .background(if (index == 0) colors.accent else colors.accent.copy(alpha = 0.6f))
-                        )
+                                .background(colors.surfaceContainerHighest)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(barRatio)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (index == 0) colors.accent else colors.accent.copy(alpha = 0.6f))
+                            )
+                        }
                     }
-                }
-                if (index < songs.lastIndex) {
-                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+                    if (index < songs.lastIndex) {
+                        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+                    }
                 }
             }
         }
@@ -970,53 +999,55 @@ private fun FocusNoSkipSongsCard(
             )
         } else {
             songs.forEachIndexed { index, song ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp)
+                key(song.trackId) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = song.title,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "${song.artist} · " + stringResource(
-                                R.string.stats_focus_noskip_meta,
-                                song.focusPlayCount,
-                                formatCompactDuration(song.focusListenedSeconds)
-                            ),
-                            style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
+                        ) {
+                            Text(
+                                text = song.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${song.artist} · " + stringResource(
+                                    R.string.stats_focus_noskip_meta,
+                                    song.focusPlayCount,
+                                    formatCompactDuration(song.focusListenedSeconds)
+                                ),
+                                style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodySmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(colors.accentContainer)
-                            .border(1.dp, colors.accent.copy(alpha = 0.4f), CircleShape)
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.stats_focus_noskip_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.accentText,
-                            maxLines = 1
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accentContainer)
+                                .border(1.dp, colors.accent.copy(alpha = 0.4f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.stats_focus_noskip_badge),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.accentText,
+                                maxLines = 1
+                            )
+                        }
                     }
-                }
-                if (index < songs.lastIndex) {
-                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+                    if (index < songs.lastIndex) {
+                        HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+                    }
                 }
             }
         }

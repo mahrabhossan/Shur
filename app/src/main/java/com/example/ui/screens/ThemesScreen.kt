@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,6 +65,7 @@ import com.example.core.model.ShurThemeSpec
 import com.example.core.model.ThemeContrastReport
 import com.example.ui.ThemeGenerationUiState
 import com.example.ui.ThemeUiState
+import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.ShurTheme
 import com.example.ui.theme.asShurHeadline
@@ -82,6 +91,13 @@ fun ThemesScreen(
     val genState = themeState.generationState
     val isGenerating = genState is ThemeGenerationUiState.Loading
 
+    val safeGenerate = rememberThrottledAction<String>(cooldownMs = 450L, onAction = onGenerateCustomTheme)
+    val safeSavePreview = rememberThrottledAction(cooldownMs = 400L, onAction = onSavePreviewedTheme)
+    val safeDiscardPreview = rememberThrottledAction(cooldownMs = 300L, onAction = onDiscardPreviewedTheme)
+    val safeSelectTheme = rememberThrottledAction<ShurThemeId>(cooldownMs = 250L, onAction = onSelectTheme)
+    val safeApplySaved = rememberThrottledAction<String>(cooldownMs = 250L, onAction = onSelectSavedCustomTheme)
+    val safeDeleteSaved = rememberThrottledAction<String>(cooldownMs = 350L, onAction = onDeleteSavedCustomTheme)
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -90,7 +106,7 @@ fun ThemesScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // Header
-        item {
+        item(key = "themes_header", contentType = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(R.string.themes_title).asShurHeadline(spec),
@@ -169,7 +185,7 @@ fun ThemesScreen(
                         .clip(CircleShape)
                         .background(if (isGenerating) colors.surfaceContainer else colors.accent)
                         .clickable(enabled = !isGenerating) {
-                            onGenerateCustomTheme(promptText)
+                            safeGenerate(promptText)
                         }
                         .padding(horizontal = 24.dp)
                         .testTag("apply_custom_theme_button"),
@@ -204,111 +220,125 @@ fun ThemesScreen(
             }
         }
 
-        // Validation / Contrast Rejection Error Card
-        if (genState is ThemeGenerationUiState.Error) {
-            item {
-                var showRaw by remember(genState.rawJson) { mutableStateOf(false) }
-                val cardShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(colors.errorContainer)
-                        .border(1.dp, colors.error, cardShape)
-                        .padding(14.dp)
-                        .testTag("theme_generation_error_card"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.ErrorOutline,
-                            contentDescription = null,
-                            tint = colors.onErrorContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = stringResource(R.string.themes_rejected_title),
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onErrorContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        IconButton(
-                            onClick = onDiscardPreviewedTheme,
-                            modifier = Modifier.testTag("theme_dismiss_error_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(R.string.themes_discard),
-                                tint = colors.onErrorContainer
-                            )
-                        }
-                    }
-                    Text(
-                        text = genState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onErrorContainer
-                    )
-                    if (genState.rawJson.isNotBlank()) {
-                        Text(
-                            text = stringResource(
-                                if (showRaw) R.string.themes_hide_json else R.string.themes_show_json
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onErrorContainer,
+        // Animated Error / Live Preview Card before saving
+        item(key = "theme_generation_feedback", contentType = "theme_feedback") {
+            AnimatedContent(
+                targetState = genState,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + expandVertically(tween(180))) togetherWith
+                        (fadeOut(tween(140)) + shrinkVertically(tween(140)))
+                },
+                label = "theme_gen_feedback_transition"
+            ) { state ->
+                when (state) {
+                    is ThemeGenerationUiState.Error -> {
+                        var showRaw by remember(state.rawJson) { mutableStateOf(false) }
+                        val cardShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
+                        Column(
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
-                                .clickable { showRaw = !showRaw }
-                                .padding(vertical = 6.dp)
-                        )
-                        if (showRaw) {
+                                .fillMaxWidth()
+                                .clip(cardShape)
+                                .background(colors.errorContainer)
+                                .border(1.dp, colors.error, cardShape)
+                                .padding(14.dp)
+                                .testTag("theme_generation_error_card"),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = colors.onErrorContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.themes_rejected_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = safeDiscardPreview,
+                                    modifier = Modifier.testTag("theme_dismiss_error_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = stringResource(R.string.themes_discard),
+                                        tint = colors.onErrorContainer
+                                    )
+                                }
+                            }
                             Text(
-                                text = genState.rawJson,
-                                style = type.monoMedium,
+                                text = state.message,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = colors.onErrorContainer
                             )
+                            if (state.rawJson.isNotBlank()) {
+                                Text(
+                                    text = stringResource(
+                                        if (showRaw) R.string.themes_hide_json else R.string.themes_show_json
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.onErrorContainer,
+                                    modifier = Modifier
+                                        .heightIn(min = 36.dp)
+                                        .clickable { showRaw = !showRaw }
+                                        .padding(vertical = 6.dp)
+                                )
+                                if (showRaw) {
+                                    Text(
+                                        text = state.rawJson,
+                                        style = type.monoMedium,
+                                        color = colors.onErrorContainer
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
-        }
 
-        // Live Preview Card (before saving)
-        if (genState is ThemeGenerationUiState.Preview) {
-            item {
-                ThemePreviewBeforeSaveCard(
-                    preview = genState,
-                    onSave = onSavePreviewedTheme,
-                    onDiscard = onDiscardPreviewedTheme
-                )
+                    is ThemeGenerationUiState.Preview -> {
+                        ThemePreviewBeforeSaveCard(
+                            preview = state,
+                            onSave = safeSavePreview,
+                            onDiscard = safeDiscardPreview
+                        )
+                    }
+
+                    else -> Spacer(Modifier.height(0.dp))
+                }
             }
         }
 
         // Saved Custom Themes (Offline)
         if (themeState.savedCustomThemes.isNotEmpty()) {
-            item {
+            item(key = "themes_saved_header", contentType = "section_header") {
                 Text(
                     text = stringResource(R.string.themes_saved_custom_section).asShurHeadline(spec),
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.onSurface
                 )
             }
-            items(themeState.savedCustomThemes, key = { it.id }) { draft ->
+            items(
+                items = themeState.savedCustomThemes,
+                key = { it.id },
+                contentType = { "saved_custom_theme" }
+            ) { draft ->
                 val isActive = themeState.selectedThemeId == ShurThemeId.CUSTOM &&
                     themeState.selectedSavedCustomId == draft.id
                 SavedCustomThemeRow(
                     draft = draft,
                     isActive = isActive,
-                    onApply = { onSelectSavedCustomTheme(draft.id) },
-                    onDelete = { onDeleteSavedCustomTheme(draft.id) }
+                    onApply = { safeApplySaved(draft.id) },
+                    onDelete = { safeDeleteSaved(draft.id) }
                 )
             }
         }
 
         // Built-in Presets Grid (Minimal, Retro, Poster, Auto)
-        item {
+        item(key = "themes_presets_grid", contentType = "presets_grid") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = stringResource(R.string.themes_saved_presets).asShurHeadline(spec),
@@ -326,7 +356,7 @@ fun ThemesScreen(
                         title = "Minimal",
                         subtitle = "Warm Paper · Daylight",
                         isActive = selectedId == ShurThemeId.MINIMAL,
-                        onClick = { onSelectTheme(ShurThemeId.MINIMAL) },
+                        onClick = { safeSelectTheme(ShurThemeId.MINIMAL) },
                         swatchContent = { StandardPresetSwatch(ShurPresets.Minimal) },
                         testTag = "theme_card_minimal",
                         modifier = Modifier.weight(1f)
@@ -335,7 +365,7 @@ fun ThemesScreen(
                         title = "Retro",
                         subtitle = "Cream & burnt orange",
                         isActive = selectedId == ShurThemeId.RETRO,
-                        onClick = { onSelectTheme(ShurThemeId.RETRO) },
+                        onClick = { safeSelectTheme(ShurThemeId.RETRO) },
                         swatchContent = { RetroCassetteSwatch(ShurPresets.Retro) },
                         testTag = "theme_card_retro",
                         modifier = Modifier.weight(1f)
@@ -350,7 +380,7 @@ fun ThemesScreen(
                         title = "Poster",
                         subtitle = "Near-black & red",
                         isActive = selectedId == ShurThemeId.POSTER,
-                        onClick = { onSelectTheme(ShurThemeId.POSTER) },
+                        onClick = { safeSelectTheme(ShurThemeId.POSTER) },
                         swatchContent = { StandardPresetSwatch(ShurPresets.Poster) },
                         testTag = "theme_card_poster",
                         modifier = Modifier.weight(1f)
@@ -363,7 +393,7 @@ fun ThemesScreen(
                             stringResource(R.string.themes_auto_status_night)
                         },
                         isActive = selectedId == ShurThemeId.AUTO,
-                        onClick = { onSelectTheme(ShurThemeId.AUTO) },
+                        onClick = { safeSelectTheme(ShurThemeId.AUTO) },
                         swatchContent = { AutoSplitSwatch() },
                         testTag = "theme_card_auto",
                         modifier = Modifier.weight(1f)
@@ -576,14 +606,25 @@ private fun SavedCustomThemeRow(
     val builtSpec = remember(draft) { CustomThemeJsonEngine.buildThemeSpec(draft) }
     val fontLabel = CustomThemeJsonEngine.BUNDLED_FONT_LABELS[draft.fontRole] ?: draft.fontRole.name
 
+    val rowBg by animateColorAsState(
+        targetValue = if (isActive) colors.surfaceContainerLowest else colors.surfaceContainerLow,
+        animationSpec = tween(180),
+        label = "saved_theme_bg"
+    )
+    val rowBorder by animateColorAsState(
+        targetValue = if (isActive) colors.accent else colors.outlineVariant,
+        animationSpec = tween(180),
+        label = "saved_theme_border"
+    )
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
-            .background(if (isActive) colors.surfaceContainerLowest else colors.surfaceContainerLow)
+            .background(rowBg)
             .border(
                 width = if (isActive) shapes.activeCardBorderWidthDp.dp else 1.dp,
-                color = if (isActive) colors.accent else colors.outlineVariant,
+                color = rowBorder,
                 shape = rowShape
             )
             .clickable(onClick = onApply)
@@ -652,15 +693,25 @@ private fun ThemePresetCard(
     val colors = ShurDesign.colors
     val shapes = ShurDesign.spec.shapes
     val cardShape = RoundedCornerShape(shapes.mediumRadiusDp.dp)
+    val cardBg by animateColorAsState(
+        targetValue = if (isActive) colors.surfaceContainerLowest else colors.surfaceContainerLow,
+        animationSpec = tween(180),
+        label = "preset_bg_$title"
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (isActive) colors.accent else colors.outlineVariant,
+        animationSpec = tween(180),
+        label = "preset_border_$title"
+    )
 
     Column(
         modifier = modifier
             .heightIn(min = 164.dp)
             .clip(cardShape)
-            .background(if (isActive) colors.surfaceContainerLowest else colors.surfaceContainerLow)
+            .background(cardBg)
             .border(
                 width = if (isActive) shapes.activeCardBorderWidthDp.dp else shapes.cardBorderWidthDp.dp,
-                color = if (isActive) colors.accent else colors.outlineVariant,
+                color = cardBorder,
                 shape = cardShape
             )
             .clickable(onClick = onClick)

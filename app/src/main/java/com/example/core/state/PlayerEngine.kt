@@ -17,11 +17,29 @@ enum class LibraryLoadState {
     LOADED
 }
 
+data class PlaybackProgressState(
+    val positionSeconds: Int = 0,
+    val durationSeconds: Int = 0
+) {
+    fun progressFraction(fallbackDurationSeconds: Int): Float {
+        val dur = (if (durationSeconds > 0) durationSeconds else fallbackDurationSeconds).coerceAtLeast(1)
+        return (positionSeconds.toFloat() / dur.toFloat()).coerceIn(0f, 1f)
+    }
+}
+
+data class MiniPlayerState(
+    val currentTrack: Track? = null,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false
+)
+
 data class PlaybackState(
     val loadState: LibraryLoadState = LibraryLoadState.CHECKING_PERMISSION,
     val library: List<Track> = emptyList(),
     val currentTrackId: String? = null,
     val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val isLoadingSimilar: Boolean = false,
     val positionSeconds: Int = 0,
     val durationSeconds: Int = 0,
     val shuffleEnabled: Boolean = false,

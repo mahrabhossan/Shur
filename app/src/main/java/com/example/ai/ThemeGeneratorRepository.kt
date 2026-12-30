@@ -14,9 +14,11 @@ import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 private const val TAG = "ThemeGeneratorRepo"
@@ -106,11 +108,11 @@ class ThemeGeneratorRepository {
         )
     }
 
-    suspend fun generateThemeJson(prompt: String): String {
+    suspend fun generateThemeJson(prompt: String): String = withContext(Dispatchers.IO) {
         val cleanPrompt = prompt.trim()
         require(cleanPrompt.isNotEmpty()) { "Describe the theme first." }
 
-        return runWithFallback { model ->
+        runWithFallback { model ->
             val buffer = StringBuilder()
             model.generateContentStream(
                 "Create a cohesive music player theme inspired by: $cleanPrompt"

@@ -10,6 +10,12 @@ enum class LibraryTab {
     FOLDERS
 }
 
+data class FilteredLibraryCatalog(
+    val tracks: List<Track> = emptyList(),
+    val albums: List<AlbumGroup> = emptyList(),
+    val folders: List<FolderGroup> = emptyList()
+)
+
 /**
  * Pure Kotlin filtering and grouping logic for the Library screen.
  */
@@ -26,8 +32,8 @@ object LibraryFilter {
         }
     }
 
-    fun groupAlbums(tracks: List<Track>, query: String): List<AlbumGroup> {
-        return filterTracks(tracks, query)
+    fun groupAlbumsFromFiltered(filteredTracks: List<Track>): List<AlbumGroup> {
+        return filteredTracks
             .groupBy { it.album }
             .map { (albumName, albumTracks) ->
                 val lead = albumTracks.first()
@@ -43,8 +49,8 @@ object LibraryFilter {
             .sortedBy { it.name.lowercase() }
     }
 
-    fun groupFolders(tracks: List<Track>, query: String): List<FolderGroup> {
-        return filterTracks(tracks, query)
+    fun groupFoldersFromFiltered(filteredTracks: List<Track>): List<FolderGroup> {
+        return filteredTracks
             .groupBy { it.folder }
             .map { (folderName, folderTracks) ->
                 FolderGroup(
@@ -55,4 +61,19 @@ object LibraryFilter {
             }
             .sortedBy { it.name.lowercase() }
     }
+
+    fun buildCatalog(tracks: List<Track>, query: String): FilteredLibraryCatalog {
+        val filtered = filterTracks(tracks, query)
+        return FilteredLibraryCatalog(
+            tracks = filtered,
+            albums = groupAlbumsFromFiltered(filtered),
+            folders = groupFoldersFromFiltered(filtered)
+        )
+    }
+
+    fun groupAlbums(tracks: List<Track>, query: String): List<AlbumGroup> =
+        groupAlbumsFromFiltered(filterTracks(tracks, query))
+
+    fun groupFolders(tracks: List<Track>, query: String): List<FolderGroup> =
+        groupFoldersFromFiltered(filterTracks(tracks, query))
 }

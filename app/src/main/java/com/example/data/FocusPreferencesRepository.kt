@@ -14,8 +14,11 @@ import com.example.core.state.FocusTimerEngine
 import com.example.core.state.FocusTimerState
 import com.example.core.state.SleepTimerEngine
 import com.example.core.state.TimerPreset
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -71,7 +74,7 @@ class FocusPreferencesRepository(private val context: Context) {
                 prefs[Keys.PLAYBACK_SPEED] ?: SleepTimerEngine.DEFAULT_SPEED
             )
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
     suspend fun saveSettings(
         preset: TimerPreset,
@@ -79,7 +82,7 @@ class FocusPreferencesRepository(private val context: Context) {
         customBreakMinutes: Int,
         breakAudioMode: BreakAudioMode,
         playlistKey: String
-    ) {
+    ) = withContext(Dispatchers.IO) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.SELECTED_PRESET] = preset.name
             prefs[Keys.CUSTOM_FOCUS_MINUTES] = customFocusMinutes
@@ -89,25 +92,25 @@ class FocusPreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveDailyFocusHistory(history: Map<String, Int>) {
+    suspend fun saveDailyFocusHistory(history: Map<String, Int>) = withContext(Dispatchers.IO) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.DAILY_FOCUS_HISTORY] = FocusTimerEngine.encodeDailyHistory(history)
         }
     }
 
-    suspend fun saveOnlineWifiOnly(wifiOnly: Boolean) {
+    suspend fun saveOnlineWifiOnly(wifiOnly: Boolean) = withContext(Dispatchers.IO) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.ONLINE_WIFI_ONLY] = wifiOnly
         }
     }
 
-    suspend fun saveOnlineAutoplay(autoplay: Boolean) {
+    suspend fun saveOnlineAutoplay(autoplay: Boolean) = withContext(Dispatchers.IO) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.ONLINE_AUTOPLAY] = autoplay
         }
     }
 
-    suspend fun savePlaybackSpeed(speed: Float) {
+    suspend fun savePlaybackSpeed(speed: Float) = withContext(Dispatchers.IO) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.PLAYBACK_SPEED] = SleepTimerEngine.clampSpeed(speed)
         }

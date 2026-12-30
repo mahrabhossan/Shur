@@ -160,6 +160,7 @@
     <string name="now_playing_repeat_desc">Toggle repeat</string>
     <string name="now_playing_focus_pill">Focus %1$s</string>
     <string name="now_playing_play_similar">Play similar</string>
+    <string name="now_playing_similar_loading">Finding similar…</string>
     <string name="now_playing_similar_snackbar">Playing similar tracks</string>
     <string name="now_playing_speed_desc">Playback speed</string>
     <string name="now_playing_sleep_desc">Sleep timer</string>

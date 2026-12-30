@@ -70,6 +70,7 @@ import com.example.core.state.NoiseLevel
 import com.example.core.state.RecognitionTestEngine
 import com.example.core.state.RecognitionTestRunState
 import com.example.core.state.RecognitionTrial
+import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 import java.text.SimpleDateFormat
@@ -93,7 +94,8 @@ fun RecognitionTestScreen(
     onDeleteTrial: (Long) -> Unit,
     onClearTrials: () -> Unit,
     onExportCsv: (Uri) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isExportingCsv: Boolean = false
 ) {
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
@@ -109,6 +111,11 @@ fun RecognitionTestScreen(
     var showSongPicker by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
 
+    val safeBack = rememberThrottledAction(cooldownMs = 350L, onAction = onBack)
+    val safeToggleRecord = rememberThrottledAction(cooldownMs = 350L, onAction = onToggleRecordTrial)
+    val safeDeleteTrial = rememberThrottledAction<Long>(cooldownMs = 250L, onAction = onDeleteTrial)
+    val safeClearTrials = rememberThrottledAction(cooldownMs = 350L, onAction = onClearTrials)
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -119,6 +126,9 @@ fun RecognitionTestScreen(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
         if (uri != null) onExportCsv(uri)
+    }
+    val safeOpenCsvPicker = rememberThrottledAction(cooldownMs = 400L) {
+        csvExportLauncher.launch("shur_recognition_trials.csv")
     }
 
     val isBusy = runState.isRecording || runState.isMatching
@@ -146,7 +156,7 @@ fun RecognitionTestScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     IconButton(
-                        onClick = onBack,
+                        onClick = safeBack,
                         modifier = Modifier.testTag("test_screen_back_button")
                     ) {
                         Icon(
@@ -172,15 +182,23 @@ fun RecognitionTestScreen(
                         )
                     }
                     IconButton(
-                        onClick = { csvExportLauncher.launch("shur_recognition_trials.csv") },
-                        enabled = trials.isNotEmpty(),
+                        onClick = safeOpenCsvPicker,
+                        enabled = trials.isNotEmpty() && !isExportingCsv,
                         modifier = Modifier.testTag("test_export_csv_icon_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Download,
-                            contentDescription = stringResource(R.string.test_export_csv),
-                            tint = if (trials.isNotEmpty()) colors.accent else colors.onSurfaceVariant.copy(alpha = 0.4f)
-                        )
+                        if (isExportingCsv) {
+                            CircularProgressIndicator(
+                                color = colors.accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Download,
+                                contentDescription = stringResource(R.string.test_export_csv),
+                                tint = if (trials.isNotEmpty()) colors.accent else colors.onSurfaceVariant.copy(alpha = 0.4f)
+                            )
+                        }
                     }
                 }
             }
@@ -436,8 +454,8 @@ fun RecognitionTestScreen(
                             )
                             .clickable(enabled = selectedTrack != null) {
                                 when {
-                                    isBusy -> onToggleRecordTrial()
-                                    hasMicPermission() -> onToggleRecordTrial()
+                                    isBusy -> safeToggleRecord()
+                                    hasMicPermission() -> safeToggleRecord()
                                     else -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             }
@@ -508,18 +526,26 @@ fun RecognitionTestScreen(
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .background(colors.accent)
-                                .clickable { csvExportLauncher.launch("shur_recognition_trials.csv") }
+                                .clickable(enabled = !isExportingCsv, onClick = safeOpenCsvPicker)
                                 .padding(horizontal = 14.dp)
                                 .testTag("test_export_csv_button"),
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Download,
-                                contentDescription = null,
-                                tint = colors.onAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            if (isExportingCsv) {
+                                CircularProgressIndicator(
+                                    color = colors.onAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Download,
+                                    contentDescription = null,
+                                    tint = colors.onAccent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                             Text(
                                 text = stringResource(R.string.test_export_csv),
                                 style = MaterialTheme.typography.labelLarge,
@@ -600,10 +626,14 @@ fun RecognitionTestScreen(
                     }
                 }
             } else {
-                items(trials, key = { it.id }) { trial ->
+                items(
+                    items = trials,
+                    key = { it.id },
+                    contentType = { "trial_row" }
+                ) { trial ->
                     TrialRowCard(
                         trial = trial,
-                        onDelete = { onDeleteTrial(trial.id) }
+                        onDelete = { safeDeleteTrial(trial.id) }
                     )
                 }
             }
@@ -638,7 +668,11 @@ fun RecognitionTestScreen(
                         .heightIn(max = 380.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(library, key = { it.id }) { track ->
+                    items(
+                        items = library,
+                        key = { it.id },
+                        contentType = { "song_picker_row" }
+                    ) { track ->
                         val isSelected = track.id == selectedTrack?.id
                         Row(
                             modifier = Modifier
@@ -694,7 +728,7 @@ fun RecognitionTestScreen(
                 TextButton(
                     onClick = {
                         showClearConfirm = false
-                        onClearTrials()
+                        safeClearTrials()
                     }
                 ) {
                     Text(stringResource(R.string.test_clear_all))

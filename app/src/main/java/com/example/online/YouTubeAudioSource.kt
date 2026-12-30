@@ -6,6 +6,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.util.Log
 import com.example.core.model.Track
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
@@ -77,6 +79,7 @@ object YouTubeAudioSource {
     private val initLock = Any()
     private val streamCache = ConcurrentHashMap<String, CachedStream>()
     private val relatedCache = ConcurrentHashMap<String, List<Track>>()
+    private val inFlightStreams = ConcurrentHashMap<String, Deferred<Outcome<ResolvedAudioStream>>>()
 
     /** Returns true when a Track represents an online YouTube item rather than a local file. */
     fun isYouTubeTrack(trackId: String?): Boolean =
@@ -175,9 +178,16 @@ object YouTubeAudioSource {
         }
     }
 
+    /** Returns a fresh cached stream without performing any network call, or null if expired/missing. */
+    fun getCachedStream(trackId: String): ResolvedAudioStream? {
+        val cached = streamCache[trackId] ?: return null
+        return if (cached.expiresAtMs > System.currentTimeMillis()) cached.resolved else null
+    }
+
     /**
      * Step 4: Extracts a direct audio-only HTTPS stream URL for a YouTube track.
      * Never writes audio data to disk — only returns the URL for ExoPlayer streaming.
+     * Deduplicates concurrent requests for the same track so preloading and user taps share one fetch.
      */
     suspend fun resolveAudioStream(
         context: Context,
@@ -197,12 +207,56 @@ object YouTubeAudioSource {
             if (cached != null && cached.expiresAtMs > now) {
                 return@withContext Outcome.Success(cached.resolved)
             }
+            inFlightStreams[track.id]?.let { existing ->
+                return@withContext existing.await()
+            }
+        } else {
+            streamCache.remove(track.id)
         }
 
-        val watchUrl = resolveWatchUrl(track)
-            ?: return@withContext Outcome.Failure("Invalid YouTube track link.")
+        val deferred = CompletableDeferred<Outcome<ResolvedAudioStream>>()
+        val previous = if (!forceRefresh) inFlightStreams.putIfAbsent(track.id, deferred) else null
+        if (previous != null) {
+            return@withContext previous.await()
+        }
 
         try {
+            val outcome = extractAudioStreamInternal(track)
+            deferred.complete(outcome)
+            outcome
+        } catch (t: Throwable) {
+            val failure = if (t is Exception) {
+                Log.e(TAG, "Audio stream extraction failed for ${track.id}", t)
+                Outcome.Failure(friendlyErrorMessage(t))
+            } else {
+                Outcome.Failure("Could not load song from YouTube.")
+            }
+            deferred.complete(failure)
+            failure
+        } finally {
+            inFlightStreams.remove(track.id, deferred)
+        }
+    }
+
+    /**
+     * Silently warms the in-memory stream URL cache for the next upcoming online track.
+     */
+    suspend fun prefetchAudioStream(
+        context: Context,
+        track: Track,
+        wifiOnly: Boolean
+    ): Outcome<ResolvedAudioStream> = resolveAudioStream(
+        context = context,
+        track = track,
+        wifiOnly = wifiOnly,
+        forceRefresh = false
+    )
+
+    private fun extractAudioStreamInternal(track: Track): Outcome<ResolvedAudioStream> {
+        val watchUrl = resolveWatchUrl(track)
+            ?: return Outcome.Failure("Invalid YouTube track link.")
+
+        return try {
             ensureInitialized()
 
             val extractor = ServiceList.YouTube.getStreamExtractor(watchUrl)
@@ -210,7 +264,7 @@ object YouTubeAudioSource {
 
             // Pick the best audio-only stream (no video track downloaded or streamed).
             val bestAudio = pickBestAudioStream(extractor.audioStreams)
-                ?: return@withContext Outcome.Failure("No playable audio-only stream found for this song.")
+                ?: return Outcome.Failure("No playable audio-only stream found for this song.")
 
             // Also capture related items from the same page load so Autoplay / Play similar stay snappy.
             val related = extractRelatedTracks(extractor, excludeId = track.id)
@@ -237,7 +291,7 @@ object YouTubeAudioSource {
 
             streamCache[track.id] = CachedStream(
                 resolved = resolved,
-                expiresAtMs = now + STREAM_CACHE_TTL_MS
+                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS
             )
             Outcome.Success(resolved)
         } catch (e: Exception) {

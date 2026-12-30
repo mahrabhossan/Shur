@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
@@ -127,10 +128,10 @@ fun ShurTheme(
     spec: ShurThemeSpec = ShurPresets.Minimal,
     content: @Composable () -> Unit
 ) {
-    val colors = spec.palette.toComposeColors()
-    val typeTokens = spec.typography.toComposeTypeTokens()
-    val colorScheme = spec.toMaterialColorScheme(colors)
-    val shapes = spec.shapes.toComposeShapes()
+    val colors = remember(spec.palette) { spec.palette.toComposeColors() }
+    val typeTokens = remember(spec.typography) { spec.typography.toComposeTypeTokens() }
+    val colorScheme = remember(spec, colors) { spec.toMaterialColorScheme(colors) }
+    val shapes = remember(spec.shapes) { spec.shapes.toComposeShapes() }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

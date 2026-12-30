@@ -1,14 +1,15 @@
 package com.example.ui.components
 
 import android.net.Uri
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,9 +31,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.ui.theme.ShurDesign
 
 @Composable
@@ -40,13 +45,29 @@ fun AlbumArtworkImage(
     albumArtUri: String?,
     contentDescription: String,
     modifier: Modifier = Modifier,
-    isHero: Boolean = false
+    isHero: Boolean = false,
+    targetSizePx: Int? = null
 ) {
     var loadFailed by remember(albumArtUri) { mutableStateOf(false) }
 
     if (!albumArtUri.isNullOrBlank() && !loadFailed) {
+        val context = LocalContext.current
+        val maxDecodePx = targetSizePx ?: if (isHero) 1024 else 256
+        val imageRequest = remember(context, albumArtUri, maxDecodePx) {
+            val cacheTier = if (maxDecodePx >= 720) "hero" else "thumb"
+            val cacheKey = "${albumArtUri}_$cacheTier"
+            ImageRequest.Builder(context)
+                .data(Uri.parse(albumArtUri))
+                .size(maxDecodePx)
+                .memoryCacheKey(cacheKey)
+                .diskCacheKey(cacheKey)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .allowHardware(true)
+                .build()
+        }
         AsyncImage(
-            model = Uri.parse(albumArtUri),
+            model = imageRequest,
             contentDescription = contentDescription,
             contentScale = ContentScale.Crop,
             onError = { loadFailed = true },
@@ -127,17 +148,24 @@ fun HeroAlbumArtwork(
             .clip(androidx.compose.ui.graphics.RectangleShape)
             .background(ShurDesign.colors.surfaceContainerHigh)
     ) {
-        AlbumArtworkImage(
-            albumArtUri = albumArtUri,
-            contentDescription = contentDescription,
-            isHero = true,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = artScale
-                    scaleY = artScale
-                }
-        )
+        Crossfade(
+            targetState = albumArtUri,
+            animationSpec = tween(durationMillis = 200),
+            label = "hero_cover_crossfade"
+        ) { currentArtUri ->
+            AlbumArtworkImage(
+                albumArtUri = currentArtUri,
+                contentDescription = contentDescription,
+                isHero = true,
+                targetSizePx = 1024,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = artScale
+                        scaleY = artScale
+                    }
+            )
+        }
 
         // Subtle top scrim so floating overlay controls stay readable on any cover art.
         Box(

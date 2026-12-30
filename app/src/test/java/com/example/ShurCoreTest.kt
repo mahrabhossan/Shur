@@ -16,7 +16,9 @@ import com.example.core.state.FocusTimerState
 import com.example.core.state.LibraryFilter
 import com.example.core.state.ListeningEvent
 import com.example.core.state.ListeningEventType
+import com.example.core.state.MiniPlayerState
 import com.example.core.state.NoiseLevel
+import com.example.core.state.PlaybackProgressState
 import com.example.core.state.PlaybackState
 import com.example.core.state.PlayerEngine
 import com.example.core.state.RecognitionTestEngine
@@ -621,5 +623,29 @@ class ShurCoreTest {
 
         val endOfSongUnknown = SleepTimerState(mode = SleepTimerMode.END_OF_SONG, remainingSeconds = 0)
         assertEquals("End of song", endOfSongUnknown.formatRemaining())
+    }
+
+    @Test
+    fun libraryCatalogAndIsolatedProgressModelsBehaveConsistently() {
+        val fullCatalog = LibraryFilter.buildCatalog(testTracks, "")
+        assertEquals(3, fullCatalog.tracks.size)
+        assertEquals(3, fullCatalog.albums.size)
+        assertEquals(2, fullCatalog.folders.size)
+
+        val ambientCatalog = LibraryFilter.buildCatalog(testTracks, "ambient")
+        assertEquals(listOf("1", "3"), ambientCatalog.tracks.map { it.id })
+        assertEquals(2, ambientCatalog.albums.size)
+        assertEquals(listOf("Ambient"), ambientCatalog.folders.map { it.name })
+
+        val progressWithFallback = PlaybackProgressState(positionSeconds = 100, durationSeconds = 0)
+        assertEquals(0.5f, progressWithFallback.progressFraction(fallbackDurationSeconds = 200), 0.001f)
+
+        val progressClamped = PlaybackProgressState(positionSeconds = 300, durationSeconds = 200)
+        assertEquals(1.0f, progressClamped.progressFraction(fallbackDurationSeconds = 0), 0.001f)
+
+        val mini = MiniPlayerState(currentTrack = testTracks.first(), isPlaying = true, isBuffering = false)
+        assertTrue(mini.isPlaying)
+        assertFalse(mini.isBuffering)
+        assertEquals("1", mini.currentTrack?.id)
     }
 }

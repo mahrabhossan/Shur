@@ -5,13 +5,17 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +74,8 @@ import com.example.ui.screens.OnlineScreen
 import com.example.ui.screens.RecognitionTestScreen
 import com.example.ui.screens.ThemesScreen
 import com.example.ui.theme.ShurDesign
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 @Composable
@@ -82,18 +89,13 @@ fun ShurApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: ShurDestination.LIBRARY.route
 
-    val themeState by viewModel.themeState.collectAsStateWithLifecycle()
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-    val focusTimerState by viewModel.focusTimerState.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val libraryTab by viewModel.libraryTab.collectAsStateWithLifecycle()
-    val identifyState by viewModel.identifyState.collectAsStateWithLifecycle()
-    val audioFeatures by viewModel.audioFeatures.collectAsStateWithLifecycle()
-    val analysisProgress by viewModel.analysisProgress.collectAsStateWithLifecycle()
-    val recognitionTrials by viewModel.recognitionTrials.collectAsStateWithLifecycle()
-    val testRunState by viewModel.testRunState.collectAsStateWithLifecycle()
-    val onlineState by viewModel.onlineState.collectAsStateWithLifecycle()
-    val myStatsSummary by viewModel.myStatsSummary.collectAsStateWithLifecycle()
+    // Root collects only the minimal mini-player state so 500ms progress or off-screen
+    // state updates never recompose the app chrome or sibling routes.
+    val miniPlayer by viewModel.miniPlayerState.collectAsStateWithLifecycle()
+    var lastMiniTrack by remember { mutableStateOf(miniPlayer.currentTrack) }
+    if (miniPlayer.currentTrack != null) {
+        lastMiniTrack = miniPlayer.currentTrack
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -178,31 +180,57 @@ fun ShurApp(
         context.startActivity(intent)
     }
 
+    var lastNavElapsedMs by remember { mutableLongStateOf(0L) }
+    val canNavigateNow: () -> Boolean = {
+        val now = SystemClock.elapsedRealtime()
+        val isStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        if (isStarted && now - lastNavElapsedMs >= 260L) {
+            lastNavElapsedMs = now
+            true
+        } else {
+            false
+        }
+    }
+
     val navigateToTab: (ShurDestination) -> Unit = { destination ->
-        navController.navigate(destination.route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+        if (currentRoute != destination.route && canNavigateNow()) {
+            navController.navigate(destination.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
             }
-            launchSingleTop = true
-            restoreState = true
         }
     }
 
     val openNowPlaying: () -> Unit = {
-        navController.navigate(ROUTE_NOW_PLAYING) {
-            launchSingleTop = true
+        if (currentRoute != ROUTE_NOW_PLAYING && canNavigateNow()) {
+            navController.navigate(ROUTE_NOW_PLAYING) {
+                launchSingleTop = true
+            }
         }
     }
 
     val openRecognitionTest: () -> Unit = {
-        navController.navigate(ROUTE_RECOGNITION_TEST) {
-            launchSingleTop = true
+        if (currentRoute != ROUTE_RECOGNITION_TEST && canNavigateNow()) {
+            navController.navigate(ROUTE_RECOGNITION_TEST) {
+                launchSingleTop = true
+            }
         }
     }
 
     val openMyStats: () -> Unit = {
-        navController.navigate(ROUTE_MY_STATS) {
-            launchSingleTop = true
+        if (currentRoute != ROUTE_MY_STATS && canNavigateNow()) {
+            navController.navigate(ROUTE_MY_STATS) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    val safePopBackStack: () -> Unit = {
+        if (canNavigateNow()) {
+            navController.popBackStack()
         }
     }
 
@@ -210,7 +238,6 @@ fun ShurApp(
     val isFullScreenRoute = currentRoute == ROUTE_NOW_PLAYING ||
         currentRoute == ROUTE_RECOGNITION_TEST ||
         currentRoute == ROUTE_MY_STATS
-    val currentTrack = playbackState.currentTrack
 
     BoxWithConstraints(
         modifier = modifier
@@ -240,33 +267,49 @@ fun ShurApp(
                                 .fillMaxWidth()
                                 .background(colors.surface)
                         ) {
-                            if (currentTrack != null) {
-                                ShurMiniPlayer(
-                                    track = currentTrack,
-                                    isPlaying = playbackState.isPlaying,
-                                    onOpenNowPlaying = openNowPlaying,
-                                    onTogglePlayPause = viewModel::togglePlayPause,
-                                    onNext = viewModel::nextTrack
-                                )
+                            AnimatedVisibility(
+                                visible = miniPlayer.currentTrack != null,
+                                enter = slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(180)),
+                                exit = slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(140))
+                            ) {
+                                lastMiniTrack?.let { activeTrack ->
+                                    ShurMiniPlayer(
+                                        track = activeTrack,
+                                        isPlaying = miniPlayer.isPlaying,
+                                        isBuffering = miniPlayer.isBuffering,
+                                        onOpenNowPlaying = openNowPlaying,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onNext = viewModel::nextTrack
+                                    )
+                                }
                             }
                             ShurBottomNav(
                                 currentRoute = currentRoute,
                                 onNavigate = navigateToTab
                             )
                         }
-                    } else if (!isFullScreenRoute && currentTrack != null) {
+                    } else if (!isFullScreenRoute) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
                         ) {
-                            ShurMiniPlayer(
-                                track = currentTrack,
-                                isPlaying = playbackState.isPlaying,
-                                onOpenNowPlaying = openNowPlaying,
-                                onTogglePlayPause = viewModel::togglePlayPause,
-                                onNext = viewModel::nextTrack,
-                                modifier = Modifier.widthIn(max = 600.dp)
-                            )
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = miniPlayer.currentTrack != null,
+                                enter = slideInVertically(tween(180)) { it / 2 } + fadeIn(tween(180)),
+                                exit = slideOutVertically(tween(140)) { it / 2 } + fadeOut(tween(140))
+                            ) {
+                                lastMiniTrack?.let { activeTrack ->
+                                    ShurMiniPlayer(
+                                        track = activeTrack,
+                                        isPlaying = miniPlayer.isPlaying,
+                                        isBuffering = miniPlayer.isBuffering,
+                                        onOpenNowPlaying = openNowPlaying,
+                                        onTogglePlayPause = viewModel::togglePlayPause,
+                                        onNext = viewModel::nextTrack,
+                                        modifier = Modifier.widthIn(max = 600.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -281,6 +324,13 @@ fun ShurApp(
                     exitTransition = { fadeOut(animationSpec = tween(120)) }
                 ) {
                     composable(ShurDestination.LIBRARY.route) {
+                        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+                        val libraryCatalog by viewModel.libraryCatalogState.collectAsStateWithLifecycle()
+                        val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+                        val libraryTab by viewModel.libraryTab.collectAsStateWithLifecycle()
+                        val audioFeatures by viewModel.audioFeatures.collectAsStateWithLifecycle()
+                        val analysisProgress by viewModel.analysisProgress.collectAsStateWithLifecycle()
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -295,6 +345,7 @@ fun ShurApp(
                                 selectedTab = libraryTab,
                                 audioFeatures = audioFeatures,
                                 analysisProgress = analysisProgress,
+                                catalog = libraryCatalog,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onTabSelected = viewModel::selectLibraryTab,
                                 onTrackClick = { track, queueContext ->
@@ -327,6 +378,11 @@ fun ShurApp(
                     }
 
                     composable(ShurDestination.ONLINE.route) {
+                        val onlineState by viewModel.onlineState.collectAsStateWithLifecycle()
+                        val currentTrackId by remember(viewModel) {
+                            viewModel.playbackState.map { it.currentTrackId }.distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(initialValue = viewModel.playbackState.value.currentTrackId)
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -335,13 +391,13 @@ fun ShurApp(
                         ) {
                             OnlineScreen(
                                 state = onlineState,
-                                currentTrackId = playbackState.currentTrackId,
+                                currentTrackId = currentTrackId,
                                 onQueryChange = viewModel::updateOnlineQuery,
                                 onSearch = viewModel::searchOnlineSongs,
                                 onToggleWifiOnly = viewModel::toggleOnlineWifiOnly,
                                 onToggleAutoplay = viewModel::toggleOnlineAutoplay,
                                 onPlayTrack = { track ->
-                                    if (track.id == playbackState.currentTrackId) {
+                                    if (track.id == currentTrackId) {
                                         openNowPlaying()
                                     } else {
                                         viewModel.playOnlineTrack(track)
@@ -359,18 +415,17 @@ fun ShurApp(
                     }
 
                     composable(ShurDestination.FOCUS.route) {
+                        val focusTimerState by viewModel.focusTimerState.collectAsStateWithLifecycle()
+                        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+                        val playlistOptions by viewModel.focusPlaylistOptions.collectAsStateWithLifecycle()
+                        val recentDays by viewModel.recentFocusDays.collectAsStateWithLifecycle()
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.statusBars),
                             contentAlignment = Alignment.TopCenter
                         ) {
-                            val playlistOptions = remember(playbackState.library, playbackState.calmQueueIds) {
-                                viewModel.currentFocusPlaylistOptions()
-                            }
-                            val recentDays = remember(focusTimerState.dailyFocusSeconds) {
-                                viewModel.recentFocusDayEntries()
-                            }
                             FocusScreen(
                                 timerState = focusTimerState,
                                 calmQueue = playbackState.calmQueueTracks,
@@ -403,6 +458,8 @@ fun ShurApp(
                     }
 
                     composable(ShurDestination.IDENTIFY.route) {
+                        val identifyState by viewModel.identifyState.collectAsStateWithLifecycle()
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -431,6 +488,8 @@ fun ShurApp(
                     }
 
                     composable(ShurDestination.THEMES.route) {
+                        val themeState by viewModel.themeState.collectAsStateWithLifecycle()
+
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -470,14 +529,28 @@ fun ShurApp(
                             ) + fadeOut(animationSpec = tween(150))
                         }
                     ) {
+                        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+                        val playbackProgress by viewModel.playbackProgress.collectAsStateWithLifecycle()
+                        val focusTimerState by viewModel.focusTimerState.collectAsStateWithLifecycle()
+                        val audioFeatures by viewModel.audioFeatures.collectAsStateWithLifecycle()
+
                         NowPlayingScreen(
                             playbackState = playbackState,
+                            playbackProgress = playbackProgress,
                             focusTimerState = focusTimerState,
                             currentTrackFeatures = playbackState.currentTrackId?.let { audioFeatures[it] },
-                            onCollapse = { navController.popBackStack() },
+                            onCollapse = safePopBackStack,
                             onOpenFocus = {
-                                navController.popBackStack()
-                                navigateToTab(ShurDestination.FOCUS)
+                                if (canNavigateNow()) {
+                                    navController.popBackStack()
+                                    navController.navigate(ShurDestination.FOCUS.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
                             },
                             onTogglePlayPause = viewModel::togglePlayPause,
                             onPrevious = viewModel::previousTrack,
@@ -512,12 +585,19 @@ fun ShurApp(
                             ) + fadeOut(animationSpec = tween(140))
                         }
                     ) {
+                        val library by remember(viewModel) {
+                            viewModel.playbackState.map { it.library }.distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(initialValue = viewModel.playbackState.value.library)
+                        val recognitionTrials by viewModel.recognitionTrials.collectAsStateWithLifecycle()
+                        val testRunState by viewModel.testRunState.collectAsStateWithLifecycle()
+                        var isExportingCsv by remember { mutableStateOf(false) }
+
                         RecognitionTestScreen(
-                            library = playbackState.library,
+                            library = library,
                             trials = recognitionTrials,
                             runState = testRunState,
                             hasMicPermission = viewModel::hasMicPermission,
-                            onBack = { navController.popBackStack() },
+                            onBack = safePopBackStack,
                             onSelectCorrectTrack = viewModel::selectTestCorrectTrack,
                             onSelectNoiseLevel = viewModel::selectTestNoiseLevel,
                             onSelectClipLength = viewModel::selectTestClipLength,
@@ -526,13 +606,20 @@ fun ShurApp(
                             onDeleteTrial = viewModel::deleteRecognitionTrial,
                             onClearTrials = viewModel::clearRecognitionTrials,
                             onExportCsv = { uri ->
+                                if (isExportingCsv) return@RecognitionTestScreen
                                 coroutineScope.launch {
-                                    val ok = viewModel.exportRecognitionTrialsCsv(uri)
-                                    snackbarHostState.showSnackbar(
-                                        if (ok) csvExportedMsg else csvExportFailedMsg
-                                    )
+                                    isExportingCsv = true
+                                    try {
+                                        val ok = viewModel.exportRecognitionTrialsCsv(uri)
+                                        snackbarHostState.showSnackbar(
+                                            if (ok) csvExportedMsg else csvExportFailedMsg
+                                        )
+                                    } finally {
+                                        isExportingCsv = false
+                                    }
                                 }
-                            }
+                            },
+                            isExportingCsv = isExportingCsv
                         )
                     }
 
@@ -551,18 +638,28 @@ fun ShurApp(
                             ) + fadeOut(animationSpec = tween(140))
                         }
                     ) {
+                        val myStatsSummary by viewModel.myStatsSummary.collectAsStateWithLifecycle()
+                        var isExportingCsv by remember { mutableStateOf(false) }
+
                         MyStatsScreen(
                             summary = myStatsSummary,
-                            onBack = { navController.popBackStack() },
+                            onBack = safePopBackStack,
                             onExportCsv = { uri ->
+                                if (isExportingCsv) return@MyStatsScreen
                                 coroutineScope.launch {
-                                    val ok = viewModel.exportMyStatsCsv(uri)
-                                    snackbarHostState.showSnackbar(
-                                        if (ok) statsExportedMsg else statsExportFailedMsg
-                                    )
+                                    isExportingCsv = true
+                                    try {
+                                        val ok = viewModel.exportMyStatsCsv(uri)
+                                        snackbarHostState.showSnackbar(
+                                            if (ok) statsExportedMsg else statsExportFailedMsg
+                                        )
+                                    } finally {
+                                        isExportingCsv = false
+                                    }
                                 }
                             },
-                            onClearStats = viewModel::clearMyStats
+                            onClearStats = viewModel::clearMyStats,
+                            isExportingCsv = isExportingCsv
                         )
                     }
                 }

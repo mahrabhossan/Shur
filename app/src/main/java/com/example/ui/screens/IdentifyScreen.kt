@@ -3,8 +3,13 @@ package com.example.ui.screens
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -53,6 +58,7 @@ import com.example.core.state.IdentifyState
 import com.example.core.state.IdentifyStatus
 import com.example.core.state.TimeFormatter
 import com.example.ui.components.ThumbnailArtwork
+import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 import kotlin.math.roundToInt
@@ -90,6 +96,11 @@ fun IdentifyScreen(
         label = "listen_ring_scale"
     )
 
+    val safeOpenTest = rememberThrottledAction(cooldownMs = 350L, onAction = onOpenTestScreen)
+    val safeToggleListening = rememberThrottledAction(cooldownMs = 400L, onAction = onToggleListening)
+    val safePlayNow = rememberThrottledAction<Track>(cooldownMs = 350L, onAction = onPlayNow)
+    val safeAddToCalmQueue = rememberThrottledAction<Track>(cooldownMs = 300L, onAction = onAddToCalmQueue)
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -98,7 +109,7 @@ fun IdentifyScreen(
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
         // Header + offline fingerprint index status
-        item {
+        item(key = "identify_header", contentType = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -118,7 +129,7 @@ fun IdentifyScreen(
                             .clip(btnShape)
                             .background(colors.surfaceContainerLow)
                             .border(1.dp, colors.outlineVariant, btnShape)
-                            .clickable(onClick = onOpenTestScreen)
+                            .clickable(onClick = safeOpenTest)
                             .padding(horizontal = 12.dp)
                             .testTag("identify_open_test_button"),
                         verticalAlignment = Alignment.CenterVertically,
@@ -197,7 +208,7 @@ fun IdentifyScreen(
         }
 
         // Listening Button
-        item {
+        item(key = "identify_listen_section", contentType = "listen_button") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -249,8 +260,8 @@ fun IdentifyScreen(
                                 .background(colors.accent)
                                 .clickable {
                                     when {
-                                        isListening || isMatching -> onToggleListening()
-                                        hasMicPermission() -> onToggleListening()
+                                        isListening || isMatching -> safeToggleListening()
+                                        hasMicPermission() -> safeToggleListening()
                                         else -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                     }
                                 }
@@ -304,7 +315,7 @@ fun IdentifyScreen(
         }
 
         // Result Card
-        item {
+        item(key = "identify_result_section", contentType = "result_card") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = stringResource(R.string.identify_result_title).asShurHeadline(spec),
@@ -313,170 +324,183 @@ fun IdentifyScreen(
                 )
 
                 val cardShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
-                val track = identifyState.matchedTrack
+                val resultKey = Triple(
+                    identifyState.status,
+                    identifyState.matchedTrack?.id,
+                    identifyState.alignedHits
+                )
 
-                when {
-                    identifyState.status == IdentifyStatus.MATCHED && track != null -> {
-                        val confidencePercent = (identifyState.matchConfidence * 100f).roundToInt().coerceIn(0, 100)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(cardShape)
-                                .background(colors.surfaceContainerLow)
-                                .border(1.dp, colors.outlineVariant, cardShape)
-                                .padding(16.dp)
-                                .testTag("identify_result_matched"),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                AnimatedContent(
+                    targetState = resultKey,
+                    transitionSpec = {
+                        fadeIn(animationSpec = tween(180)) togetherWith fadeOut(animationSpec = tween(140))
+                    },
+                    label = "identify_result_transition"
+                ) { (status, _, _) ->
+                    val track = identifyState.matchedTrack
+                    when {
+                        status == IdentifyStatus.MATCHED && track != null -> {
+                            val confidencePercent = (identifyState.matchConfidence * 100f).roundToInt().coerceIn(0, 100)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(cardShape)
+                                    .background(colors.surfaceContainerLow)
+                                    .border(1.dp, colors.outlineVariant, cardShape)
+                                    .padding(16.dp)
+                                    .testTag("identify_result_matched"),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
-                                ThumbnailArtwork(
-                                    albumArtUri = track.albumArtUri,
-                                    contentDescription = "${track.title} cover art",
-                                    size = 80.dp
-                                )
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
                                 ) {
-                                    Text(
-                                        text = stringResource(
-                                            if (spec.flags.monoSubtitles) R.string.identify_matched_retro
-                                            else R.string.identify_matched_minimal,
-                                            confidencePercent,
-                                            identifyState.alignedHits
-                                        ),
-                                        style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.labelMedium,
-                                        color = colors.accentText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                    ThumbnailArtwork(
+                                        albumArtUri = track.albumArtUri,
+                                        contentDescription = "${track.title} cover art",
+                                        size = 80.dp
                                     )
-                                    Text(
-                                        text = track.title,
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = colors.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = track.albumWithYear(),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = colors.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (identifyState.matchOffsetSeconds > 0) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
                                         Text(
                                             text = stringResource(
-                                                R.string.identify_match_offset,
-                                                TimeFormatter.formatDuration(
-                                                    identifyState.matchOffsetSeconds,
-                                                    zeroPadMinutes = false
-                                                )
+                                                if (spec.flags.monoSubtitles) R.string.identify_matched_retro
+                                                else R.string.identify_matched_minimal,
+                                                confidencePercent,
+                                                identifyState.alignedHits
                                             ),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = colors.onSurfaceVariant
+                                            style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.labelMedium,
+                                            color = colors.accentText,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.titleLarge,
+                                            color = colors.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track.albumWithYear(),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (identifyState.matchOffsetSeconds > 0) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.identify_match_offset,
+                                                    TimeFormatter.formatDuration(
+                                                        identifyState.matchOffsetSeconds,
+                                                        zeroPadMinutes = false
+                                                    )
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.accent)
+                                            .clickable { safePlayNow(track) }
+                                            .padding(horizontal = 12.dp)
+                                            .testTag("identify_play_now_button"),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = null,
+                                            tint = colors.onAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.identify_play_now),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.onAccent,
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceContainer)
+                                            .border(1.dp, colors.outlineVariant, CircleShape)
+                                            .clickable { safeAddToCalmQueue(track) }
+                                            .padding(horizontal = 12.dp)
+                                            .testTag("identify_add_queue_button"),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                            contentDescription = null,
+                                            tint = colors.onSurface,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.identify_calm_queue),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = colors.onSurface,
+                                            maxLines = 1
                                         )
                                     }
                                 }
                             }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accent)
-                                        .clickable { onPlayNow(track) }
-                                        .padding(horizontal = 12.dp)
-                                        .testTag("identify_play_now_button"),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = null,
-                                        tint = colors.onAccent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.identify_play_now),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.onAccent,
-                                        maxLines = 1
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.surfaceContainer)
-                                        .border(1.dp, colors.outlineVariant, CircleShape)
-                                        .clickable { onAddToCalmQueue(track) }
-                                        .padding(horizontal = 12.dp)
-                                        .testTag("identify_add_queue_button"),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
-                                        contentDescription = null,
-                                        tint = colors.onSurface,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.identify_calm_queue),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = colors.onSurface,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
                         }
-                    }
 
-                    identifyState.status == IdentifyStatus.NOT_FOUND -> {
-                        ResultMessageCard(
-                            icon = Icons.Filled.SearchOff,
-                            title = stringResource(R.string.identify_not_found_title),
-                            body = stringResource(R.string.identify_not_found_body),
-                            tag = "identify_result_not_found"
-                        )
-                    }
+                        status == IdentifyStatus.NOT_FOUND -> {
+                            ResultMessageCard(
+                                icon = Icons.Filled.SearchOff,
+                                title = stringResource(R.string.identify_not_found_title),
+                                body = stringResource(R.string.identify_not_found_body),
+                                tag = "identify_result_not_found"
+                            )
+                        }
 
-                    identifyState.status == IdentifyStatus.PERMISSION_REQUIRED -> {
-                        ResultMessageCard(
-                            icon = Icons.Filled.MicOff,
-                            title = stringResource(R.string.identify_permission_title),
-                            body = stringResource(R.string.identify_permission_body),
-                            tag = "identify_result_permission"
-                        )
-                    }
+                        status == IdentifyStatus.PERMISSION_REQUIRED -> {
+                            ResultMessageCard(
+                                icon = Icons.Filled.MicOff,
+                                title = stringResource(R.string.identify_permission_title),
+                                body = stringResource(R.string.identify_permission_body),
+                                tag = "identify_result_permission"
+                            )
+                        }
 
-                    identifyState.status == IdentifyStatus.EMPTY_LIBRARY -> {
-                        ResultMessageCard(
-                            icon = Icons.Filled.MusicNote,
-                            title = stringResource(R.string.identify_empty_title),
-                            body = stringResource(R.string.identify_empty_body),
-                            tag = "identify_result_empty"
-                        )
-                    }
+                        status == IdentifyStatus.EMPTY_LIBRARY -> {
+                            ResultMessageCard(
+                                icon = Icons.Filled.MusicNote,
+                                title = stringResource(R.string.identify_empty_title),
+                                body = stringResource(R.string.identify_empty_body),
+                                tag = "identify_result_empty"
+                            )
+                        }
 
-                    else -> {
-                        ResultMessageCard(
-                            icon = Icons.Filled.GraphicEq,
-                            title = stringResource(R.string.identify_idle_result_title),
-                            body = stringResource(R.string.identify_idle_result_body),
-                            tag = "identify_result_idle"
-                        )
+                        else -> {
+                            ResultMessageCard(
+                                icon = Icons.Filled.GraphicEq,
+                                title = stringResource(R.string.identify_idle_result_title),
+                                body = stringResource(R.string.identify_idle_result_body),
+                                tag = "identify_result_idle"
+                            )
+                        }
                     }
                 }
             }

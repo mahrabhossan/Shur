@@ -646,7 +646,11 @@ fun FocusScreen(
                 )
             }
         } else {
-            itemsIndexed(calmQueue, key = { _, track -> track.id }) { index, track ->
+            itemsIndexed(
+                items = calmQueue,
+                key = { _, track -> track.id },
+                contentType = { _, _ -> "calm_track" }
+            ) { index, track ->
                 val isFirst = index == 0
                 Row(
                     modifier = Modifier
@@ -974,7 +978,11 @@ private fun FocusPlaylistPickerSheet(
             )
 
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                items(options, key = { it.key }) { option ->
+                items(
+                    items = options,
+                    key = { it.key },
+                    contentType = { "playlist_option" }
+                ) { option ->
                     val isSelected = option.key == selectedKey
                     Row(
                         modifier = Modifier
@@ -1026,17 +1034,22 @@ private fun CassetteWindowReadout(
 ) {
     val colors = ShurDesign.colors
     val type = ShurDesign.type
-    val infiniteTransition = rememberInfiniteTransition(label = "tape_reel")
-    val reelAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4500, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "tape_angle"
-    )
-    val rotation = if (isRunning) reelAngle else 0f
+    val rotationProvider: () -> Float = if (isRunning) {
+        val infiniteTransition = rememberInfiniteTransition(label = "tape_reel")
+        val reelAngleState = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4500, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "tape_angle"
+        )
+        val provider: () -> Float = { reelAngleState.value }
+        provider
+    } else {
+        { 0f }
+    }
 
     Row(
         modifier = Modifier
@@ -1048,7 +1061,7 @@ private fun CassetteWindowReadout(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        TapeReelIcon(rotation = rotation)
+        TapeReelIcon(rotationProvider = rotationProvider)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1065,17 +1078,17 @@ private fun CassetteWindowReadout(
                 color = colors.onSurfaceVariant
             )
         }
-        TapeReelIcon(rotation = rotation)
+        TapeReelIcon(rotationProvider = rotationProvider)
     }
 }
 
 @Composable
-private fun TapeReelIcon(rotation: Float) {
+private fun TapeReelIcon(rotationProvider: () -> Float) {
     val color = ShurDesign.colors.onSurfaceVariant
     Canvas(
         modifier = Modifier
             .size(30.dp)
-            .graphicsLayer { rotationZ = rotation }
+            .graphicsLayer { rotationZ = rotationProvider() }
     ) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val outerR = size.minDimension / 2f - 2f

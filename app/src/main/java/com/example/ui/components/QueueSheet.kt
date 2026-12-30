@@ -52,6 +52,15 @@ fun CalmQueueBottomSheet(
     val spec = ShurDesign.spec
     val type = ShurDesign.type
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val safePlayAll = rememberThrottledAction(cooldownMs = 350L) {
+        onPlayAll()
+        onDismiss()
+    }
+    val safeSelectTrack = rememberThrottledAction<String>(cooldownMs = 300L) { id ->
+        onSelectTrack(id)
+        onDismiss()
+    }
+    val safeRemoveTrack = rememberThrottledAction<String>(cooldownMs = 250L, onAction = onRemoveTrack)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -90,10 +99,7 @@ fun CalmQueueBottomSheet(
                             .heightIn(min = 48.dp)
                             .clip(CircleShape)
                             .background(colors.accent)
-                            .clickable {
-                                onPlayAll()
-                                onDismiss()
-                            }
+                            .clickable(onClick = safePlayAll)
                             .padding(horizontal = 16.dp)
                             .testTag("queue_sheet_play_all_button"),
                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -123,15 +129,16 @@ fun CalmQueueBottomSheet(
                 )
             } else {
                 LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                    items(tracks, key = { it.id }) { track ->
+                    items(
+                        items = tracks,
+                        key = { it.id },
+                        contentType = { "calm_queue_sheet_track" }
+                    ) { track ->
                         val isActive = track.id == currentTrackId
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    onSelectTrack(track.id)
-                                    onDismiss()
-                                }
+                                .clickable { safeSelectTrack(track.id) }
                                 .padding(vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -169,7 +176,7 @@ fun CalmQueueBottomSheet(
                                 style = type.monoMedium,
                                 color = if (isActive) colors.accentText else colors.onSurfaceVariant
                             )
-                            IconButton(onClick = { onRemoveTrack(track.id) }) {
+                            IconButton(onClick = { safeRemoveTrack(track.id) }) {
                                 Icon(
                                     imageVector = Icons.Outlined.Close,
                                     contentDescription = stringResource(R.string.queue_sheet_remove),

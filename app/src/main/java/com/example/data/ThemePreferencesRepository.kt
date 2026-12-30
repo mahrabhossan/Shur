@@ -11,8 +11,11 @@ import com.example.core.model.CustomThemeJsonEngine
 import com.example.core.model.CustomThemeValidationResult
 import com.example.core.model.GeneratedThemeDraft
 import com.example.core.model.ShurThemeId
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 private val Context.shurThemeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "shur_theme_preferences"
@@ -54,22 +57,22 @@ class ThemePreferencesRepository(private val context: Context) {
             customThemePrompt = prefs[Keys.CUSTOM_THEME_PROMPT].orEmpty(),
             calmQueueIds = prefs[Keys.CALM_QUEUE_IDS]?.toList().orEmpty()
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
-    suspend fun saveThemeId(themeId: ShurThemeId) {
+    suspend fun saveThemeId(themeId: ShurThemeId) = withContext(Dispatchers.IO) {
         context.shurThemeDataStore.edit { prefs ->
             prefs[Keys.SELECTED_THEME_ID] = themeId.storageKey
         }
     }
 
-    suspend fun selectSavedCustomTheme(customThemeId: String) {
+    suspend fun selectSavedCustomTheme(customThemeId: String) = withContext(Dispatchers.IO) {
         context.shurThemeDataStore.edit { prefs ->
             prefs[Keys.SELECTED_SAVED_CUSTOM_ID] = customThemeId
             prefs[Keys.SELECTED_THEME_ID] = ShurThemeId.CUSTOM.storageKey
         }
     }
 
-    suspend fun saveValidatedCustomTheme(draft: GeneratedThemeDraft, prompt: String) {
+    suspend fun saveValidatedCustomTheme(draft: GeneratedThemeDraft, prompt: String) = withContext(Dispatchers.IO) {
         val serialized = CustomThemeJsonEngine.serializeDraft(draft)
         context.shurThemeDataStore.edit { prefs ->
             val current = prefs[Keys.SAVED_CUSTOM_THEME_JSONS].orEmpty()
@@ -85,7 +88,7 @@ class ThemePreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun deleteSavedCustomTheme(customThemeId: String) {
+    suspend fun deleteSavedCustomTheme(customThemeId: String) = withContext(Dispatchers.IO) {
         context.shurThemeDataStore.edit { prefs ->
             val remaining = prefs[Keys.SAVED_CUSTOM_THEME_JSONS].orEmpty()
                 .filterNot { existingJson ->
@@ -103,7 +106,7 @@ class ThemePreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun saveCalmQueueIds(ids: List<String>) {
+    suspend fun saveCalmQueueIds(ids: List<String>) = withContext(Dispatchers.IO) {
         context.shurThemeDataStore.edit { prefs ->
             prefs[Keys.CALM_QUEUE_IDS] = ids.toSet()
         }

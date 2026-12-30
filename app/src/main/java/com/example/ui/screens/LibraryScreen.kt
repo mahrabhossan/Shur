@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +60,7 @@ import com.example.R
 import com.example.core.model.AlbumGroup
 import com.example.core.model.FolderGroup
 import com.example.core.model.Track
+import com.example.core.state.FilteredLibraryCatalog
 import com.example.core.state.LibraryAnalysisProgress
 import com.example.core.state.LibraryFilter
 import com.example.core.state.LibraryLoadState
@@ -62,6 +69,7 @@ import com.example.core.state.TimeFormatter
 import com.example.core.state.TrackAudioFeatures
 import com.example.ui.components.AlbumArtworkImage
 import com.example.ui.components.ThumbnailArtwork
+import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 
@@ -83,20 +91,26 @@ fun LibraryScreen(
     onOpenSettings: () -> Unit,
     onRescan: () -> Unit,
     onOpenStats: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    catalog: FilteredLibraryCatalog = LibraryFilter.buildCatalog(tracks, searchQuery)
 ) {
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
     val type = ShurDesign.type
 
-    val filteredTracks = remember(tracks, searchQuery) {
-        LibraryFilter.filterTracks(tracks, searchQuery)
-    }
-    val albums = remember(tracks, searchQuery) {
-        LibraryFilter.groupAlbums(tracks, searchQuery)
-    }
-    val folders = remember(tracks, searchQuery) {
-        LibraryFilter.groupFolders(tracks, searchQuery)
+    val filteredTracks = catalog.tracks
+    val albums = catalog.albums
+    val folders = catalog.folders
+    val albumRows = remember(albums) { albums.chunked(2) }
+
+    val safeOpenStats = rememberThrottledAction(onAction = onOpenStats)
+    val safeRescan = rememberThrottledAction(onAction = onRescan)
+    val safeShuffleAll = rememberThrottledAction(onAction = onShuffleAll)
+    val safePlayCalmQueue = rememberThrottledAction(onAction = onPlayCalmQueue)
+    val safeRequestPermission = rememberThrottledAction(onAction = onRequestPermission)
+    val safeOpenSettings = rememberThrottledAction(onAction = onOpenSettings)
+    val safeTrackClick = rememberThrottledAction<Pair<Track, List<Track>>>(cooldownMs = 300L) { (track, queue) ->
+        onTrackClick(track, queue)
     }
 
     val subtitle = when (loadState) {
@@ -170,7 +184,7 @@ fun LibraryScreen(
                                     Modifier
                                 }
                             )
-                            .clickable(onClick = onOpenStats)
+                            .clickable(onClick = safeOpenStats)
                             .testTag("library_stats_button"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -195,16 +209,24 @@ fun LibraryScreen(
                                         Modifier
                                     }
                                 )
-                                .clickable(enabled = loadState != LibraryLoadState.LOADING, onClick = onRescan)
+                                .clickable(enabled = loadState != LibraryLoadState.LOADING, onClick = safeRescan)
                                 .testTag("library_rescan_icon_button"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.library_rescan_desc),
-                                tint = colors.onSurface,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            if (loadState == LibraryLoadState.LOADING) {
+                                CircularProgressIndicator(
+                                    color = colors.accent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = stringResource(R.string.library_rescan_desc),
+                                    tint = colors.onSurface,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
                         }
 
                         if (tracks.isNotEmpty()) {
@@ -220,7 +242,7 @@ fun LibraryScreen(
                                             Modifier
                                         }
                                     )
-                                    .clickable(onClick = onShuffleAll)
+                                    .clickable(onClick = safeShuffleAll)
                                     .testTag("library_shuffle_button"),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -241,27 +263,27 @@ fun LibraryScreen(
         when (loadState) {
             LibraryLoadState.CHECKING_PERMISSION,
             LibraryLoadState.PERMISSION_REQUIRED -> {
-                item {
+                item(key = "perm_required", contentType = "status_card") {
                     PermissionPromptCard(
                         denied = false,
-                        onPrimaryAction = onRequestPermission,
-                        onOpenSettings = onOpenSettings
+                        onPrimaryAction = safeRequestPermission,
+                        onOpenSettings = safeOpenSettings
                     )
                 }
             }
 
             LibraryLoadState.PERMISSION_DENIED -> {
-                item {
+                item(key = "perm_denied", contentType = "status_card") {
                     PermissionPromptCard(
                         denied = true,
-                        onPrimaryAction = onRequestPermission,
-                        onOpenSettings = onOpenSettings
+                        onPrimaryAction = safeRequestPermission,
+                        onOpenSettings = safeOpenSettings
                     )
                 }
             }
 
             LibraryLoadState.LOADING -> {
-                item {
+                item(key = "library_loading", contentType = "loading_card") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -284,12 +306,12 @@ fun LibraryScreen(
 
             LibraryLoadState.LOADED -> {
                 if (tracks.isEmpty()) {
-                    item {
-                        EmptyLibraryCard(onRescan = onRescan)
+                    item(key = "library_empty", contentType = "status_card") {
+                        EmptyLibraryCard(onRescan = safeRescan)
                     }
                 } else {
                     // Search Bar
-                    item {
+                    item(key = "library_search", contentType = "search_bar") {
                         val searchBg = if (spec.flags.isRetro) colors.surfaceContainerLowest else colors.surfaceContainer
                         Row(
                             modifier = Modifier
@@ -332,7 +354,11 @@ fun LibraryScreen(
                                         .testTag("library_search_input")
                                 )
                             }
-                            if (searchQuery.isNotEmpty()) {
+                            AnimatedVisibility(
+                                visible = searchQuery.isNotEmpty(),
+                                enter = fadeIn(animationSpec = tween(140)),
+                                exit = fadeOut(animationSpec = tween(120))
+                            ) {
                                 IconButton(onClick = { onSearchQueryChange("") }) {
                                     Icon(
                                         imageVector = Icons.Outlined.Close,
@@ -347,23 +373,35 @@ fun LibraryScreen(
                     }
 
                     // Filter Tabs
-                    item {
+                    item(key = "library_tabs", contentType = "filter_tabs") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val tabs = listOf(
-                                LibraryTab.SONGS to R.string.library_tab_songs,
-                                LibraryTab.ALBUMS to R.string.library_tab_albums,
-                                LibraryTab.FOLDERS to R.string.library_tab_folders
-                            )
+                            val tabs = remember {
+                                listOf(
+                                    LibraryTab.SONGS to R.string.library_tab_songs,
+                                    LibraryTab.ALBUMS to R.string.library_tab_albums,
+                                    LibraryTab.FOLDERS to R.string.library_tab_folders
+                                )
+                            }
                             tabs.forEach { (tab, labelRes) ->
                                 val selected = selectedTab == tab
+                                val bgColor by animateColorAsState(
+                                    targetValue = if (selected) colors.accent else colors.surfaceContainer,
+                                    animationSpec = tween(160),
+                                    label = "tab_bg_${tab.name}"
+                                )
+                                val contentColor by animateColorAsState(
+                                    targetValue = if (selected) colors.onAccent else colors.onSurfaceVariant,
+                                    animationSpec = tween(160),
+                                    label = "tab_fg_${tab.name}"
+                                )
                                 Box(
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .clip(CircleShape)
-                                        .background(if (selected) colors.accent else colors.surfaceContainer)
+                                        .background(bgColor)
                                         .then(
                                             if (!selected && spec.flags.outlinedControls) {
                                                 Modifier.border(1.dp, colors.outlineVariant, CircleShape)
@@ -379,7 +417,7 @@ fun LibraryScreen(
                                     Text(
                                         text = stringResource(labelRes),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = if (selected) colors.onAccent else colors.onSurfaceVariant
+                                        color = contentColor
                                     )
                                 }
                             }
@@ -388,7 +426,7 @@ fun LibraryScreen(
                     }
 
                     // Background Analysis Status + One-tap Calm Queue
-                    item {
+                    item(key = "library_analysis_banner", contentType = "analysis_banner") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -426,7 +464,7 @@ fun LibraryScreen(
                                     .heightIn(min = 48.dp)
                                     .clip(CircleShape)
                                     .background(colors.accent)
-                                    .clickable(onClick = onPlayCalmQueue)
+                                    .clickable(onClick = safePlayCalmQueue)
                                     .padding(horizontal = 14.dp)
                                     .testTag("library_calm_queue_button"),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
@@ -453,15 +491,19 @@ fun LibraryScreen(
                     when (selectedTab) {
                         LibraryTab.SONGS -> {
                             if (filteredTracks.isEmpty()) {
-                                item { EmptySearchState() }
+                                item(key = "empty_search_songs", contentType = "empty_search") { EmptySearchState() }
                             } else {
-                                items(filteredTracks, key = { it.id }) { track ->
+                                items(
+                                    items = filteredTracks,
+                                    key = { it.id },
+                                    contentType = { "track_row" }
+                                ) { track ->
                                     val isActive = track.id == currentTrackId
                                     TrackListRow(
                                         track = track,
                                         features = audioFeatures[track.id],
                                         isActive = isActive,
-                                        onClick = { onTrackClick(track, filteredTracks) }
+                                        onClick = { safeTrackClick(track to filteredTracks) }
                                     )
                                     HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
                                 }
@@ -469,10 +511,14 @@ fun LibraryScreen(
                         }
 
                         LibraryTab.ALBUMS -> {
-                            if (albums.isEmpty()) {
-                                item { EmptySearchState() }
+                            if (albumRows.isEmpty()) {
+                                item(key = "empty_search_albums", contentType = "empty_search") { EmptySearchState() }
                             } else {
-                                items(albums.chunked(2)) { rowAlbums ->
+                                items(
+                                    items = albumRows,
+                                    key = { row -> row.joinToString("|") { "${it.name}_${it.artist}" } },
+                                    contentType = { "album_row" }
+                                ) { rowAlbums ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -484,7 +530,7 @@ fun LibraryScreen(
                                                 album = album,
                                                 onClick = {
                                                     album.tracks.firstOrNull()?.let { first ->
-                                                        onTrackClick(first, album.tracks)
+                                                        safeTrackClick(first to album.tracks)
                                                     }
                                                 },
                                                 modifier = Modifier.weight(1f)
@@ -500,14 +546,18 @@ fun LibraryScreen(
 
                         LibraryTab.FOLDERS -> {
                             if (folders.isEmpty()) {
-                                item { EmptySearchState() }
+                                item(key = "empty_search_folders", contentType = "empty_search") { EmptySearchState() }
                             } else {
-                                items(folders, key = { it.name }) { folder ->
+                                items(
+                                    items = folders,
+                                    key = { it.name },
+                                    contentType = { "folder_row" }
+                                ) { folder ->
                                     FolderRow(
                                         folder = folder,
                                         onClick = {
                                             folder.tracks.firstOrNull()?.let { first ->
-                                                onTrackClick(first, folder.tracks)
+                                                safeTrackClick(first to folder.tracks)
                                             }
                                         }
                                     )

@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +50,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,6 +115,7 @@ const val ROUTE_MY_STATS = "my_stats"
 fun ShurMiniPlayer(
     track: Track,
     isPlaying: Boolean,
+    isBuffering: Boolean = false,
     onOpenNowPlaying: () -> Unit,
     onTogglePlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -116,6 +125,8 @@ fun ShurMiniPlayer(
     val spec = ShurDesign.spec
     val type = ShurDesign.type
     val shape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
+    val safeOpenNowPlaying = rememberThrottledAction(cooldownMs = 350L, onAction = onOpenNowPlaying)
+    val safeNext = rememberThrottledAction(cooldownMs = 280L, onAction = onNext)
 
     Surface(
         modifier = modifier
@@ -123,7 +134,7 @@ fun ShurMiniPlayer(
             .padding(horizontal = 20.dp, vertical = 8.dp)
             .clip(shape)
             .border(1.dp, colors.outlineVariant, shape)
-            .clickable(onClick = onOpenNowPlaying)
+            .clickable(onClick = safeOpenNowPlaying)
             .testTag("mini_player_card"),
         shape = shape,
         color = colors.surfaceContainer
@@ -179,18 +190,34 @@ fun ShurMiniPlayer(
                         .testTag("mini_player_play_button"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(
-                            if (isPlaying) R.string.now_playing_pause_desc else R.string.now_playing_play_desc
-                        ),
-                        tint = colors.onAccent,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = colors.onAccent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    } else {
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(140)) togetherWith fadeOut(animationSpec = tween(110))
+                            },
+                            label = "mini_play_icon"
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(
+                                    if (playing) R.string.now_playing_pause_desc else R.string.now_playing_play_desc
+                                ),
+                                tint = colors.onAccent,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
                 }
 
                 IconButton(
-                    onClick = onNext,
+                    onClick = safeNext,
                     modifier = Modifier.testTag("mini_player_next_button")
                 ) {
                     Icon(
@@ -213,6 +240,7 @@ fun ShurBottomNav(
 ) {
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
+    val safeNavigate = rememberThrottledAction<ShurDestination>(cooldownMs = 260L, onAction = onNavigate)
 
     Column(
         modifier = modifier
@@ -230,19 +258,27 @@ fun ShurBottomNav(
         ) {
             ShurDestination.entries.forEach { dest ->
                 val selected = currentRoute == dest.route
-                val iconTint = if (selected) colors.accent else colors.onSurfaceVariant
-                val labelColor = if (selected) {
-                    if (spec.flags.activeNavUsesOnSurfaceLabel) colors.onSurface else colors.accentText
-                } else {
-                    colors.onSurfaceVariant
-                }
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) colors.accent else colors.onSurfaceVariant,
+                    animationSpec = tween(160),
+                    label = "nav_icon_tint"
+                )
+                val labelColor by animateColorAsState(
+                    targetValue = if (selected) {
+                        if (spec.flags.activeNavUsesOnSurfaceLabel) colors.onSurface else colors.accentText
+                    } else {
+                        colors.onSurfaceVariant
+                    },
+                    animationSpec = tween(160),
+                    label = "nav_label_color"
+                )
 
                 Column(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 64.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onNavigate(dest) }
+                        .clickable { safeNavigate(dest) }
                         .padding(vertical = 8.dp)
                         .testTag(dest.testTag),
                     horizontalAlignment = Alignment.CenterHorizontally,

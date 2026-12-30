@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -43,6 +50,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,6 +67,7 @@ import com.example.R
 import com.example.core.model.Track
 import com.example.core.state.TimeFormatter
 import com.example.ui.components.ThumbnailArtwork
+import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 
@@ -93,7 +103,14 @@ fun OnlineScreen(
     val type = ShurDesign.type
     val keyboard = LocalSoftwareKeyboardController.current
     val cardShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
-    val queuedIds = state.queue.map { it.id }.toSet()
+    val queuedIds = remember(state.queue) { state.queue.map { it.id }.toSet() }
+    val isLoadingQueued = state.loadingTrackId != null && state.loadingTrackId in queuedIds
+
+    val safeSearch = rememberThrottledAction(cooldownMs = 350L, onAction = onSearch)
+    val safePlayTrack = rememberThrottledAction<Track>(cooldownMs = 350L, onAction = onPlayTrack)
+    val safePlayQueue = rememberThrottledAction(cooldownMs = 400L, onAction = onPlayQueue)
+    val safeClearQueue = rememberThrottledAction(cooldownMs = 350L, onAction = onClearQueue)
+    val safeToggleQueue = rememberThrottledAction<Track>(cooldownMs = 250L, onAction = onToggleQueue)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -101,7 +118,7 @@ fun OnlineScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Screen Header
-        item {
+        item(key = "online_header", contentType = "header") {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(R.string.online_title).asShurHeadline(spec),
@@ -286,7 +303,7 @@ fun OnlineScreen(
                     keyboardActions = KeyboardActions(
                         onSearch = {
                             keyboard?.hide()
-                            onSearch()
+                            safeSearch()
                         }
                     ),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -310,7 +327,7 @@ fun OnlineScreen(
                         .background(colors.accent)
                         .clickable(enabled = !state.isSearching) {
                             keyboard?.hide()
-                            onSearch()
+                            safeSearch()
                         }
                         .padding(horizontal = 16.dp)
                         .testTag("online_search_button"),
@@ -334,9 +351,31 @@ fun OnlineScreen(
             }
         }
 
+        // Subtle searching progress bar when updating non-empty results
+        item(key = "online_searching_bar", contentType = "loading_indicator") {
+            AnimatedVisibility(
+                visible = state.isSearching && state.results.isNotEmpty(),
+                enter = fadeIn(tween(150)) + expandVertically(tween(150)),
+                exit = fadeOut(tween(150)) + shrinkVertically(tween(150))
+            ) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape),
+                    color = colors.accent,
+                    trackColor = colors.surfaceContainerHigh
+                )
+            }
+        }
+
         // Error Banner
-        if (state.errorMessage != null) {
-            item {
+        item(key = "online_error_banner", contentType = "error_banner") {
+            AnimatedVisibility(
+                visible = state.errorMessage != null,
+                enter = fadeIn(tween(160)) + expandVertically(tween(160)),
+                exit = fadeOut(tween(140)) + shrinkVertically(tween(140))
+            ) {
+                val errorText = state.errorMessage.orEmpty()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -354,7 +393,7 @@ fun OnlineScreen(
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = state.errorMessage,
+                        text = errorText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onErrorContainer,
                         modifier = Modifier.weight(1f)
@@ -373,7 +412,7 @@ fun OnlineScreen(
 
         // Online Queue Section
         if (state.queue.isNotEmpty()) {
-            item {
+            item(key = "online_queue_card", contentType = "queue_card") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -410,7 +449,7 @@ fun OnlineScreen(
                                     .heightIn(min = 48.dp)
                                     .clip(CircleShape)
                                     .background(colors.surfaceContainer)
-                                    .clickable(onClick = onClearQueue)
+                                    .clickable(onClick = safeClearQueue)
                                     .padding(horizontal = 12.dp)
                                     .testTag("online_clear_queue_button"),
                                 contentAlignment = Alignment.Center
@@ -428,18 +467,26 @@ fun OnlineScreen(
                                     .heightIn(min = 48.dp)
                                     .clip(CircleShape)
                                     .background(colors.accent)
-                                    .clickable(onClick = onPlayQueue)
+                                    .clickable(enabled = !isLoadingQueued, onClick = safePlayQueue)
                                     .padding(horizontal = 14.dp)
                                     .testTag("online_play_queue_button"),
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = null,
-                                    tint = colors.onAccent,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                if (isLoadingQueued) {
+                                    CircularProgressIndicator(
+                                        color = colors.onAccent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = null,
+                                        tint = colors.onAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                                 Text(
                                     text = stringResource(R.string.online_play_queue),
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
@@ -451,35 +498,37 @@ fun OnlineScreen(
                     }
 
                     state.queue.forEach { queuedTrack ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPlayTrack(queuedTrack) }
-                                .padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = queuedTrack.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (queuedTrack.id == currentTrackId) colors.accentText else colors.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = TimeFormatter.formatDuration(queuedTrack.durationSeconds, spec.flags.zeroPaddedTime),
-                                style = type.monoMedium,
-                                color = colors.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                            IconButton(onClick = { onToggleQueue(queuedTrack) }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = stringResource(R.string.queue_sheet_remove),
-                                    tint = colors.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                        key(queuedTrack.id) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { safePlayTrack(queuedTrack) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = queuedTrack.title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (queuedTrack.id == currentTrackId) colors.accentText else colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Text(
+                                    text = TimeFormatter.formatDuration(queuedTrack.durationSeconds, spec.flags.zeroPaddedTime),
+                                    style = type.monoMedium,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                IconButton(onClick = { safeToggleQueue(queuedTrack) }) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = stringResource(R.string.queue_sheet_remove),
+                                        tint = colors.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -549,7 +598,7 @@ fun OnlineScreen(
                 }
             }
         } else {
-            item {
+            item(key = "online_results_header", contentType = "results_header") {
                 Text(
                     text = stringResource(R.string.online_results_header, state.results.size),
                     style = MaterialTheme.typography.labelLarge,
@@ -557,7 +606,11 @@ fun OnlineScreen(
                 )
             }
 
-            items(state.results, key = { it.id }) { track ->
+            items(
+                items = state.results,
+                key = { it.id },
+                contentType = { "online_result" }
+            ) { track ->
                 val isActive = track.id == currentTrackId
                 val isQueued = track.id in queuedIds
                 val isLoadingThis = state.loadingTrackId == track.id
@@ -567,7 +620,7 @@ fun OnlineScreen(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (isActive) colors.accentContainer.copy(alpha = 0.55f) else colors.surface)
-                        .clickable(enabled = !isLoadingThis) { onPlayTrack(track) }
+                        .clickable(enabled = !isLoadingThis) { safePlayTrack(track) }
                         .padding(vertical = 10.dp, horizontal = 6.dp)
                         .testTag("online_result_${track.id}"),
                     verticalAlignment = Alignment.CenterVertically,
@@ -618,7 +671,7 @@ fun OnlineScreen(
                         }
                     } else {
                         IconButton(
-                            onClick = { onToggleQueue(track) },
+                            onClick = { safeToggleQueue(track) },
                             modifier = Modifier.testTag("online_queue_toggle_${track.id}")
                         ) {
                             Icon(
