@@ -31,14 +31,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.NorthWest
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,8 +56,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,6 +75,8 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.model.Track
 import com.example.core.state.TimeFormatter
+import com.example.core.state.UserPlaylist
+import com.example.ui.components.PlaylistPickerBottomSheet
 import com.example.ui.components.ThumbnailArtwork
 import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
@@ -76,6 +87,8 @@ data class OnlineUiState(
     val wifiOnly: Boolean = false,
     val autoplayEnabled: Boolean = true,
     val isSearching: Boolean = false,
+    val isLoadingSuggestions: Boolean = false,
+    val suggestions: List<String> = emptyList(),
     val hasSearched: Boolean = false,
     val loadingTrackId: String? = null,
     val results: List<Track> = emptyList(),
@@ -96,7 +109,16 @@ fun OnlineScreen(
     onPlayQueue: () -> Unit,
     onClearQueue: () -> Unit,
     onDismissError: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelectSuggestion: (String) -> Unit = { suggestion ->
+        onQueryChange(suggestion)
+        onSearch()
+    },
+    playlists: List<UserPlaylist> = emptyList(),
+    favoriteTrackIds: Set<String> = emptySet(),
+    onToggleFavorite: (Track) -> Unit = {},
+    onAddToPlaylist: (String, Track) -> Unit = { _, _ -> },
+    onCreatePlaylist: (String, ((String) -> Unit)?) -> Unit = { _, _ -> }
 ) {
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
@@ -105,12 +127,15 @@ fun OnlineScreen(
     val cardShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
     val queuedIds = remember(state.queue) { state.queue.map { it.id }.toSet() }
     val isLoadingQueued = state.loadingTrackId != null && state.loadingTrackId in queuedIds
+    var playlistPickerTrack by remember { mutableStateOf<Track?>(null) }
 
     val safeSearch = rememberThrottledAction(cooldownMs = 350L, onAction = onSearch)
+    val safeSelectSuggestion = rememberThrottledAction<String>(cooldownMs = 250L, onAction = onSelectSuggestion)
     val safePlayTrack = rememberThrottledAction<Track>(cooldownMs = 350L, onAction = onPlayTrack)
     val safePlayQueue = rememberThrottledAction(cooldownMs = 400L, onAction = onPlayQueue)
     val safeClearQueue = rememberThrottledAction(cooldownMs = 350L, onAction = onClearQueue)
     val safeToggleQueue = rememberThrottledAction<Track>(cooldownMs = 250L, onAction = onToggleQueue)
+    val safeToggleFavorite = rememberThrottledAction<Track>(cooldownMs = 250L, onAction = onToggleFavorite)
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
@@ -346,6 +371,78 @@ fun OnlineScreen(
                             tint = colors.onAccent,
                             modifier = Modifier.size(22.dp)
                         )
+                    }
+                }
+            }
+        }
+
+        // YouTube Autocomplete Suggestions (debounced 300ms after 2 characters)
+        item(key = "online_suggestions_card", contentType = "suggestions") {
+            val showSuggestions = state.suggestions.isNotEmpty() || state.isLoadingSuggestions
+            AnimatedVisibility(
+                visible = showSuggestions,
+                enter = fadeIn(tween(140)) + expandVertically(tween(140)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(120))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(colors.surfaceContainerLow)
+                        .border(1.dp, colors.outlineVariant, cardShape)
+                        .testTag("online_suggestions_list")
+                ) {
+                    if (state.isLoadingSuggestions) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = colors.accent,
+                            trackColor = colors.surfaceContainerHigh
+                        )
+                    }
+                    state.suggestions.forEachIndexed { index, suggestion ->
+                        key(suggestion) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable {
+                                        keyboard?.hide()
+                                        safeSelectSuggestion(suggestion)
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("online_suggestion_item_$index"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = suggestion,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Filled.NorthWest,
+                                    contentDescription = null,
+                                    tint = colors.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            if (index < state.suggestions.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = colors.outlineVariant,
+                                    modifier = Modifier.padding(horizontal = 14.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -670,28 +767,102 @@ fun OnlineScreen(
                             )
                         }
                     } else {
-                        IconButton(
-                            onClick = { safeToggleQueue(track) },
-                            modifier = Modifier.testTag("online_queue_toggle_${track.id}")
-                        ) {
-                            Icon(
-                                imageVector = if (isQueued) {
-                                    Icons.AutoMirrored.Filled.PlaylistAddCheck
-                                } else {
-                                    Icons.AutoMirrored.Filled.PlaylistAdd
-                                },
-                                contentDescription = stringResource(
-                                    if (isQueued) R.string.online_remove_from_queue_desc
-                                    else R.string.online_add_to_queue_desc
-                                ),
-                                tint = if (isQueued) colors.accent else colors.onSurfaceVariant,
-                                modifier = Modifier.size(22.dp)
-                            )
+                        val isFav = track.id in favoriteTrackIds
+                        var menuExpanded by remember { mutableStateOf(false) }
+
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { safeToggleQueue(track) },
+                                modifier = Modifier.testTag("online_queue_toggle_${track.id}")
+                            ) {
+                                Icon(
+                                    imageVector = if (isQueued) {
+                                        Icons.AutoMirrored.Filled.PlaylistAddCheck
+                                    } else {
+                                        Icons.AutoMirrored.Filled.PlaylistAdd
+                                    },
+                                    contentDescription = stringResource(
+                                        if (isQueued) R.string.online_remove_from_queue_desc
+                                        else R.string.online_add_to_queue_desc
+                                    ),
+                                    tint = if (isQueued) colors.accent else colors.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            Box {
+                                IconButton(
+                                    onClick = { menuExpanded = true },
+                                    modifier = Modifier.testTag("online_more_actions_${track.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.MoreVert,
+                                        contentDescription = stringResource(R.string.online_more_actions_desc),
+                                        tint = if (isFav) colors.accent else colors.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                DropdownMenu(
+                                    expanded = menuExpanded,
+                                    onDismissRequest = { menuExpanded = false },
+                                    containerColor = colors.surfaceContainerLow
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = if (isFav) "Remove from Favorites" else "Add to Favorites",
+                                                color = colors.onSurface
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = if (isFav) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                                contentDescription = null,
+                                                tint = if (isFav) colors.accent else colors.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            safeToggleFavorite(track)
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = "Add to playlist",
+                                                color = colors.onSurface
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                                contentDescription = null,
+                                                tint = colors.onSurfaceVariant
+                                            )
+                                        },
+                                        onClick = {
+                                            menuExpanded = false
+                                            playlistPickerTrack = track
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
                 HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
             }
         }
+    }
+
+    playlistPickerTrack?.let { selected ->
+        PlaylistPickerBottomSheet(
+            track = selected,
+            playlists = playlists,
+            onAddToPlaylist = onAddToPlaylist,
+            onCreatePlaylist = onCreatePlaylist,
+            onDismiss = { playlistPickerTrack = null }
+        )
     }
 }

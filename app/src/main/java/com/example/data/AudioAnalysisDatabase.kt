@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -15,6 +16,8 @@ import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.core.model.Track
+import com.example.core.state.FAVORITES_PLAYLIST_ID
+import com.example.core.state.FAVORITES_PLAYLIST_NAME
 import com.example.core.state.FingerprintHash
 import com.example.core.state.FocusSessionRecord
 import com.example.core.state.ListeningEvent
@@ -178,6 +181,87 @@ data class FocusSessionEntity(
     )
 }
 
+/**
+ * Room table storing metadata snapshots of tracks added to Favorites or Playlists.
+ * Keeps both local and YouTube songs (using canonical watch URLs) durable across app updates.
+ */
+@Entity(tableName = "saved_tracks")
+data class SavedTrackEntity(
+    @PrimaryKey val trackId: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val year: Int,
+    val formatMinimal: String,
+    val formatRetro: String,
+    val durationSeconds: Int,
+    val folder: String,
+    val contentUri: String,
+    val albumArtUri: String?,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val dateAddedSeconds: Long,
+    val isOnline: Boolean,
+    val savedAtMs: Long
+) {
+    fun toDomain(): Track = Track(
+        id = trackId,
+        title = title,
+        artist = artist,
+        album = album,
+        year = year,
+        formatMinimal = formatMinimal,
+        formatRetro = formatRetro,
+        durationSeconds = durationSeconds,
+        folder = folder,
+        artworkKey = "",
+        contentUri = contentUri,
+        albumArtUri = albumArtUri,
+        mimeType = mimeType,
+        sizeBytes = sizeBytes,
+        isCalm = false,
+        dateAddedSeconds = dateAddedSeconds
+    )
+}
+
+/**
+ * Room table holding user-created playlists plus the pinned system Favorites playlist.
+ */
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val isSystem: Boolean,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
+/**
+ * Ordered join table linking playlists to saved track snapshots.
+ */
+@Entity(
+    tableName = "playlist_tracks",
+    primaryKeys = ["playlistId", "trackId"],
+    foreignKeys = [
+        ForeignKey(
+            entity = PlaylistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["playlistId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index(value = ["playlistId", "position"]),
+        Index(value = ["trackId"])
+    ]
+)
+data class PlaylistTrackEntity(
+    val playlistId: String,
+    val trackId: String,
+    val position: Int,
+    val addedAtMs: Long
+)
+
 @Dao
 interface AudioAnalysisDao {
     @Query("SELECT * FROM track_audio_features")
@@ -256,15 +340,116 @@ interface FocusSessionDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY isSystem DESC, updatedAtMs DESC, name COLLATE NOCASE ASC")
+    fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlist_tracks ORDER BY playlistId ASC, position ASC, addedAtMs ASC")
+    fun observeAllPlaylistTracks(): Flow<List<PlaylistTrackEntity>>
+
+    @Query("SELECT * FROM saved_tracks")
+    fun observeAllSavedTracks(): Flow<List<SavedTrackEntity>>
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position ASC, addedAtMs ASC")
+    suspend fun getTracksForPlaylist(playlistId: String): List<PlaylistTrackEntity>
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun getMaxPosition(playlistId: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPlaylistIgnore(entity: PlaylistEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlaylist(entity: PlaylistEntity)
+
+    @Query("UPDATE playlists SET name = :name, updatedAtMs = :updatedAtMs WHERE id = :playlistId AND isSystem = 0")
+    suspend fun renamePlaylist(playlistId: String, name: String, updatedAtMs: Long)
+
+    @Query("UPDATE playlists SET updatedAtMs = :updatedAtMs WHERE id = :playlistId")
+    suspend fun touchPlaylist(playlistId: String, updatedAtMs: Long)
+
+    @Query("DELETE FROM playlists WHERE id = :playlistId AND isSystem = 0")
+    suspend fun deleteUserPlaylist(playlistId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSavedTrack(entity: SavedTrackEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPlaylistTrackIgnore(entity: PlaylistTrackEntity): Long
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun deletePlaylistTrack(playlistId: String, trackId: String)
+
+    @Query("UPDATE playlist_tracks SET position = :position WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun updateTrackPosition(playlistId: String, trackId: String, position: Int)
+
+    @Query("SELECT COUNT(*) FROM playlist_tracks WHERE playlistId = :playlistId AND trackId = :trackId")
+    suspend fun countTrackInPlaylist(playlistId: String, trackId: String): Int
+
+    @Transaction
+    suspend fun addTrackToPlaylist(playlistId: String, savedTrack: SavedTrackEntity, nowMs: Long): Boolean {
+        upsertSavedTrack(savedTrack)
+        val exists = countTrackInPlaylist(playlistId, savedTrack.trackId) > 0
+        if (exists) return false
+        val nextPos = getMaxPosition(playlistId) + 1
+        val inserted = insertPlaylistTrackIgnore(
+            PlaylistTrackEntity(
+                playlistId = playlistId,
+                trackId = savedTrack.trackId,
+                position = nextPos,
+                addedAtMs = nowMs
+            )
+        )
+        touchPlaylist(playlistId, nowMs)
+        return inserted != -1L
+    }
+
+    @Transaction
+    suspend fun toggleTrackInPlaylist(playlistId: String, savedTrack: SavedTrackEntity, nowMs: Long): Boolean {
+        val exists = countTrackInPlaylist(playlistId, savedTrack.trackId) > 0
+        return if (exists) {
+            removeAndCompact(playlistId, savedTrack.trackId, nowMs)
+            false
+        } else {
+            addTrackToPlaylist(playlistId, savedTrack, nowMs)
+            true
+        }
+    }
+
+    @Transaction
+    suspend fun removeAndCompact(playlistId: String, trackId: String, nowMs: Long) {
+        deletePlaylistTrack(playlistId, trackId)
+        val remaining = getTracksForPlaylist(playlistId)
+        remaining.forEachIndexed { idx, row ->
+            if (row.position != idx) {
+                updateTrackPosition(playlistId, row.trackId, idx)
+            }
+        }
+        touchPlaylist(playlistId, nowMs)
+    }
+
+    @Transaction
+    suspend fun reorderTracks(playlistId: String, orderedTrackIds: List<String>, nowMs: Long) {
+        orderedTrackIds.forEachIndexed { idx, trackId ->
+            updateTrackPosition(playlistId, trackId, idx)
+        }
+        touchPlaylist(playlistId, nowMs)
+    }
+}
+
 @Database(
     entities = [
         AudioFeatureEntity::class,
         AudioFingerprintEntity::class,
         RecognitionTrialEntity::class,
         ListeningEventEntity::class,
-        FocusSessionEntity::class
+        FocusSessionEntity::class,
+        SavedTrackEntity::class,
+        PlaylistEntity::class,
+        PlaylistTrackEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class ShurAnalysisDatabase : RoomDatabase() {
@@ -273,6 +458,7 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
     abstract fun recognitionTrialDao(): RecognitionTrialDao
     abstract fun listeningEventDao(): ListeningEventDao
     abstract fun focusSessionDao(): FocusSessionDao
+    abstract fun playlistDao(): PlaylistDao
 
     companion object {
         @Volatile
@@ -371,6 +557,72 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
             }
         }
 
+        // Adds persistent Favorites and user Playlists with local + YouTube track snapshots.
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `saved_tracks` (
+                        `trackId` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `album` TEXT NOT NULL,
+                        `year` INTEGER NOT NULL,
+                        `formatMinimal` TEXT NOT NULL,
+                        `formatRetro` TEXT NOT NULL,
+                        `durationSeconds` INTEGER NOT NULL,
+                        `folder` TEXT NOT NULL,
+                        `contentUri` TEXT NOT NULL,
+                        `albumArtUri` TEXT,
+                        `mimeType` TEXT NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `dateAddedSeconds` INTEGER NOT NULL,
+                        `isOnline` INTEGER NOT NULL,
+                        `savedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`trackId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `playlists` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `isSystem` INTEGER NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `playlist_tracks` (
+                        `playlistId` TEXT NOT NULL,
+                        `trackId` TEXT NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `addedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`playlistId`, `trackId`),
+                        FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_playlist_tracks_playlistId_position` ON `playlist_tracks` (`playlistId`, `position`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_playlist_tracks_trackId` ON `playlist_tracks` (`trackId`)"
+                )
+                val nowMs = System.currentTimeMillis()
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO `playlists` (`id`, `name`, `isSystem`, `createdAtMs`, `updatedAtMs`)
+                    VALUES ('$FAVORITES_PLAYLIST_ID', '$FAVORITES_PLAYLIST_NAME', 1, $nowMs, $nowMs)
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): ShurAnalysisDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -378,7 +630,7 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
                     ShurAnalysisDatabase::class.java,
                     "shur_audio_analysis.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

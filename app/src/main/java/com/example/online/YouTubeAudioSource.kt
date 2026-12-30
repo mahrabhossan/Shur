@@ -20,6 +20,7 @@ import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamExtractor
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
@@ -33,25 +34,32 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 
 /**
- * Single-file YouTube audio integration powered by TeamNewPipe NewPipeExtractor.
+ * Single-file YouTube audio integration powered by TeamNewPipe NewPipeExtractor (v0.27.1, Java 17).
  * Kept in one file so updating extractor versions or workarounds stays simple.
  *
  * Simple end-to-end flow (streaming only, NO downloads):
  * 1. Check internet and the user's "Wi-Fi only" switch before any network call.
  * 2. Initialize NewPipeExtractor once with a lightweight HttpURLConnection Downloader.
- * 3. Search YouTube via SearchExtractor -> convert video items into Shur's Track model.
- * 4. When the user taps a song, fetch its audio-only stream URL via StreamExtractor.
- * 5. Cache only the temporary stream URL in memory (never audio bytes on disk) and pass
- *    that HTTPS URL to the existing Media3 ExoPlayer service for queue & background play.
- * 6. Catch all network/extraction errors and return friendly messages instead of crashing.
+ * 3. Search YouTube via SearchExtractor (and fetch live autocomplete via SuggestionExtractor).
+ * 4. Just before playing a song, fetch a fresh audio-only stream URL via StreamExtractor
+ *    so expired preloaded links are never reused.
+ * 5. Compute the real expiry timestamp from the stream's "expire=" query parameter (with a safety
+ *    buffer and short fallback TTL) and drop expired URLs immediately.
+ * 6. Log the real exception and HTTP status code to Logcat on every network/extraction failure
+ *    and return friendly error messages instead of crashing.
  */
 object YouTubeAudioSource {
 
     private const val TAG = "YouTubeAudioSource"
     const val ID_PREFIX = "yt:"
+    const val MAX_STREAM_RETRIES = 2
+    const val MIN_SUGGESTION_CHARS = 2
+    private const val MAX_SUGGESTIONS = 8
 
-    // Temporary in-memory cache of resolved stream URLs (expires quickly, never saved to disk).
-    private const val STREAM_CACHE_TTL_MS = 40L * 60L * 1000L
+    // Conservative fallback TTL if a YouTube stream URL has no explicit "expire" parameter.
+    private const val DEFAULT_STREAM_CACHE_TTL_MS = 10L * 60L * 1000L
+    // Refresh/invalidate URLs slightly before YouTube's expiry timestamp to avoid 403 mid-start.
+    private const val EXPIRY_SAFETY_BUFFER_MS = 60L * 1000L
 
     private data class CachedStream(
         val resolved: ResolvedAudioStream,
@@ -61,12 +69,13 @@ object YouTubeAudioSource {
     data class ResolvedAudioStream(
         val track: Track,
         val streamUrl: String,
-        val mimeType: String?
+        val mimeType: String?,
+        val expiresAtMs: Long = System.currentTimeMillis() + DEFAULT_STREAM_CACHE_TTL_MS
     )
 
     sealed class Outcome<out T> {
         data class Success<T>(val value: T) : Outcome<T>()
-        data class Failure(val message: String) : Outcome<Nothing>()
+        data class Failure(val message: String, val httpStatusCode: Int? = null) : Outcome<Nothing>()
     }
 
     sealed class NetworkCheck {
@@ -81,6 +90,9 @@ object YouTubeAudioSource {
     private val relatedCache = ConcurrentHashMap<String, List<Track>>()
     private val inFlightStreams = ConcurrentHashMap<String, Deferred<Outcome<ResolvedAudioStream>>>()
 
+    /** Custom exception carrying the real HTTP status code when NewPipe requests fail with HTTP >= 400. */
+    class HttpStatusException(val statusCode: Int, message: String) : IOException("HTTP $statusCode: $message")
+
     /** Returns true when a Track represents an online YouTube item rather than a local file. */
     fun isYouTubeTrack(trackId: String?): Boolean =
         trackId != null && trackId.startsWith(ID_PREFIX)
@@ -89,6 +101,71 @@ object YouTubeAudioSource {
     fun watchUrlForId(trackId: String): String {
         val rawId = trackId.removePrefix(ID_PREFIX)
         return "https://www.youtube.com/watch?v=$rawId"
+    }
+
+    /**
+     * Parses YouTube's `expire=<epochSeconds>` query parameter if present and caps the
+     * usable lifetime conservatively so stale/expired stream URLs are never reused.
+     */
+    fun computeExpiryMs(streamUrl: String, nowMs: Long = System.currentTimeMillis()): Long {
+        val fallbackExpiry = nowMs + DEFAULT_STREAM_CACHE_TTL_MS
+        val expireSec = parseQueryParamLong(streamUrl, "expire") ?: return fallbackExpiry
+        val rawExpiryMs = expireSec * 1000L
+        val safeExpiryMs = rawExpiryMs - EXPIRY_SAFETY_BUFFER_MS
+        return minOf(fallbackExpiry, safeExpiryMs)
+    }
+
+    /** Returns true if a stream URL has already expired or is within the safety buffer. */
+    fun isStreamUrlExpired(streamUrl: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val expireSec = parseQueryParamLong(streamUrl, "expire") ?: return false
+        return nowMs >= (expireSec * 1000L - EXPIRY_SAFETY_BUFFER_MS)
+    }
+
+    /** Returns true if a resolved audio stream should be refreshed before playback. */
+    fun isStreamExpired(resolved: ResolvedAudioStream, nowMs: Long = System.currentTimeMillis()): Boolean {
+        return nowMs >= resolved.expiresAtMs || isStreamUrlExpired(resolved.streamUrl, nowMs)
+    }
+
+    private fun parseQueryParamLong(url: String, paramName: String): Long? {
+        val queryStart = url.indexOf('?')
+        if (queryStart < 0 || queryStart == url.lastIndex) return null
+        val fragmentStart = url.indexOf('#', queryStart + 1)
+        val query = if (fragmentStart >= 0) {
+            url.substring(queryStart + 1, fragmentStart)
+        } else {
+            url.substring(queryStart + 1)
+        }
+        val prefix = "$paramName="
+        for (part in query.split('&')) {
+            if (part.startsWith(prefix)) {
+                return part.substring(prefix.length).toLongOrNull()
+            }
+        }
+        return null
+    }
+
+    /** Extracts an HTTP status code (e.g. 403, 404, 429) from a throwable cause chain when available. */
+    fun extractHttpStatusCode(error: Throwable?): Int? {
+        var current = error
+        var depth = 0
+        while (current != null && depth < 12) {
+            if (current is HttpStatusException) return current.statusCode
+            if (current is ReCaptchaException) return 429
+            // Avoid tight dependency coupling while still reading Media3 HttpDataSource responseCode.
+            try {
+                val field = current.javaClass.getField("responseCode")
+                val value = field.get(current)
+                if (value is Int && value in 100..599) return value
+            } catch (_: Exception) {
+            }
+            val msg = current.message.orEmpty()
+            HTTP_CODE_REGEX.find(msg)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let { code ->
+                if (code in 400..599) return code
+            }
+            current = current.cause
+            depth++
+        }
+        return null
     }
 
     /**
@@ -128,6 +205,46 @@ object YouTubeAudioSource {
                 NewPipe.init(SimpleHttpDownloader())
                 initialized = true
             }
+        }
+    }
+
+    /**
+     * Fetches YouTube autocomplete suggestions via NewPipeExtractor's SuggestionExtractor.
+     * Returns empty immediately for queries shorter than [MIN_SUGGESTION_CHARS].
+     */
+    suspend fun getSearchSuggestions(
+        context: Context,
+        query: String,
+        wifiOnly: Boolean
+    ): Outcome<List<String>> = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.length < MIN_SUGGESTION_CHARS) {
+            return@withContext Outcome.Success(emptyList())
+        }
+
+        when (val check = checkNetwork(context, wifiOnly)) {
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            NetworkCheck.Allowed -> Unit
+        }
+
+        try {
+            ensureInitialized()
+            val suggestionExtractor = ServiceList.YouTube.suggestionExtractor
+            val raw = suggestionExtractor.suggestionList(cleanQuery)
+            val cleaned = raw
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { it.lowercase() }
+                .take(MAX_SUGGESTIONS)
+            Outcome.Success(cleaned)
+        } catch (e: Exception) {
+            val httpCode = extractHttpStatusCode(e)
+            Log.e(
+                TAG,
+                "YouTube suggestions failed for query='$cleanQuery' httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
+                e
+            )
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
         }
     }
 
@@ -173,21 +290,34 @@ object YouTubeAudioSource {
 
             Outcome.Success(tracks)
         } catch (e: Exception) {
-            Log.e(TAG, "YouTube search failed for query='$cleanQuery'", e)
-            Outcome.Failure(friendlyErrorMessage(e))
+            val httpCode = extractHttpStatusCode(e)
+            Log.e(
+                TAG,
+                "YouTube search failed for query='$cleanQuery' httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
+                e
+            )
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
         }
     }
 
-    /** Returns a fresh cached stream without performing any network call, or null if expired/missing. */
+    /**
+     * Returns a non-expired cached stream without performing any network call,
+     * removing expired entries so stale preloaded URLs are never reused.
+     */
     fun getCachedStream(trackId: String): ResolvedAudioStream? {
         val cached = streamCache[trackId] ?: return null
-        return if (cached.expiresAtMs > System.currentTimeMillis()) cached.resolved else null
+        val now = System.currentTimeMillis()
+        if (now >= cached.expiresAtMs || isStreamExpired(cached.resolved, now)) {
+            streamCache.remove(trackId, cached)
+            return null
+        }
+        return cached.resolved
     }
 
     /**
      * Step 4: Extracts a direct audio-only HTTPS stream URL for a YouTube track.
      * Never writes audio data to disk — only returns the URL for ExoPlayer streaming.
-     * Deduplicates concurrent requests for the same track so preloading and user taps share one fetch.
+     * When [forceRefresh] is true, bypasses the in-memory cache and always fetches a fresh URL.
      */
     suspend fun resolveAudioStream(
         context: Context,
@@ -200,15 +330,19 @@ object YouTubeAudioSource {
             NetworkCheck.Allowed -> Unit
         }
 
-        // Reuse a fresh in-memory URL so skipping back/forth is snappy (never stored on disk).
         val now = System.currentTimeMillis()
         if (!forceRefresh) {
             val cached = streamCache[track.id]
-            if (cached != null && cached.expiresAtMs > now) {
+            if (cached != null && now < cached.expiresAtMs && !isStreamExpired(cached.resolved, now)) {
                 return@withContext Outcome.Success(cached.resolved)
+            } else if (cached != null) {
+                streamCache.remove(track.id, cached)
             }
             inFlightStreams[track.id]?.let { existing ->
-                return@withContext existing.await()
+                val result = existing.await()
+                if (result is Outcome.Success && !isStreamExpired(result.value)) {
+                    return@withContext result
+                }
             }
         } else {
             streamCache.remove(track.id)
@@ -225,11 +359,16 @@ object YouTubeAudioSource {
             deferred.complete(outcome)
             outcome
         } catch (t: Throwable) {
+            val httpCode = extractHttpStatusCode(t)
+            Log.e(
+                TAG,
+                "Audio stream extraction crashed for track=${track.id} httpCode=${httpCode ?: "none"} exception=${t.javaClass.simpleName}: ${t.message}",
+                t
+            )
             val failure = if (t is Exception) {
-                Log.e(TAG, "Audio stream extraction failed for ${track.id}", t)
-                Outcome.Failure(friendlyErrorMessage(t))
+                Outcome.Failure(friendlyErrorMessage(t, httpCode), httpCode)
             } else {
-                Outcome.Failure("Could not load song from YouTube.")
+                Outcome.Failure("Could not load song from YouTube.", httpCode)
             }
             deferred.complete(failure)
             failure
@@ -240,6 +379,7 @@ object YouTubeAudioSource {
 
     /**
      * Silently warms the in-memory stream URL cache for the next upcoming online track.
+     * Preloaded URLs still get validated for expiry and refreshed on play/failure.
      */
     suspend fun prefetchAudioStream(
         context: Context,
@@ -272,6 +412,14 @@ object YouTubeAudioSource {
                 relatedCache[track.id] = related
             }
 
+            val streamUrl = bestAudio.content
+            val nowMs = System.currentTimeMillis()
+            val expiresAtMs = computeExpiryMs(streamUrl, nowMs)
+            if (expiresAtMs <= nowMs) {
+                Log.w(TAG, "Extracted stream URL for ${track.id} is already expired (expiresAtMs=$expiresAtMs, nowMs=$nowMs)")
+                return Outcome.Failure("YouTube returned an expired audio link. Please try again.")
+            }
+
             val durationSec = extractor.length.toInt().coerceAtLeast(track.durationSeconds)
             val updatedTrack = track.copy(
                 title = extractor.name.orEmpty().ifBlank { track.title },
@@ -285,18 +433,28 @@ object YouTubeAudioSource {
 
             val resolved = ResolvedAudioStream(
                 track = updatedTrack,
-                streamUrl = bestAudio.content,
-                mimeType = bestAudio.format?.mimeType?.takeIf { it.startsWith("audio/") }
+                streamUrl = streamUrl,
+                mimeType = bestAudio.format?.mimeType?.takeIf { it.startsWith("audio/") },
+                expiresAtMs = expiresAtMs
             )
 
             streamCache[track.id] = CachedStream(
                 resolved = resolved,
-                expiresAtMs = System.currentTimeMillis() + STREAM_CACHE_TTL_MS
+                expiresAtMs = expiresAtMs
+            )
+            Log.d(
+                TAG,
+                "Resolved audio stream for ${track.id}: format=${bestAudio.format?.suffix} bitrate=${bestAudio.averageBitrate} delivery=${bestAudio.deliveryMethod} ttlSec=${(expiresAtMs - nowMs) / 1000}"
             )
             Outcome.Success(resolved)
         } catch (e: Exception) {
-            Log.e(TAG, "Audio stream extraction failed for ${track.id}", e)
-            Outcome.Failure(friendlyErrorMessage(e))
+            val httpCode = extractHttpStatusCode(e)
+            Log.e(
+                TAG,
+                "Audio stream extraction failed for track=${track.id} url=$watchUrl httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
+                e
+            )
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
         }
     }
 
@@ -334,8 +492,13 @@ object YouTubeAudioSource {
             relatedCache[track.id] = related
             Outcome.Success(related)
         } catch (e: Exception) {
-            Log.e(TAG, "Related tracks lookup failed for ${track.id}", e)
-            Outcome.Failure(friendlyErrorMessage(e))
+            val httpCode = extractHttpStatusCode(e)
+            Log.e(
+                TAG,
+                "Related tracks lookup failed for track=${track.id} httpCode=${httpCode ?: "none"} exception=${e.javaClass.simpleName}: ${e.message}",
+                e
+            )
+            Outcome.Failure(friendlyErrorMessage(e, httpCode), httpCode)
         }
     }
 
@@ -349,7 +512,8 @@ object YouTubeAudioSource {
     private fun extractRelatedTracks(extractor: StreamExtractor, excludeId: String): List<Track> {
         val rawItems = try {
             extractor.relatedItems?.items.orEmpty()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed reading related items: ${e.javaClass.simpleName}: ${e.message}")
             emptyList()
         }
         val seen = HashSet<String>()
@@ -376,20 +540,28 @@ object YouTubeAudioSource {
     }
 
     /**
-     * Picks a reliable audio-only stream for Media3 ExoPlayer:
-     * prefers M4A/MP4 (universally supported hardware decoder) at good bitrate,
-     * falling back to Opus/WebM or any valid HTTPS audio stream.
+     * Picks a reliable audio-only stream for ExoPlayer:
+     * prefers progressive M4A/MP4 HTTPS URLs (universally supported hardware decoder),
+     * falling back to Opus/WebM or any valid non-expired HTTPS audio stream.
      */
     private fun pickBestAudioStream(streams: List<AudioStream>): AudioStream? {
-        val usable = streams.filter { it.isUrl && it.content.startsWith("https://") }
+        val nowMs = System.currentTimeMillis()
+        val usable = streams.filter {
+            it.isUrl &&
+                it.content.startsWith("https://") &&
+                !isStreamUrlExpired(it.content, nowMs)
+        }
         if (usable.isEmpty()) return null
 
-        val m4aPreferred = usable.filter {
+        val progressive = usable.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        val deliveryPool = if (progressive.isNotEmpty()) progressive else usable
+
+        val m4aPreferred = deliveryPool.filter {
             val mime = it.format?.mimeType.orEmpty().lowercase()
             val suffix = it.format?.suffix.orEmpty().lowercase()
             "mp4" in mime || suffix == "m4a"
         }
-        val pool = if (m4aPreferred.isNotEmpty()) m4aPreferred else usable
+        val pool = if (m4aPreferred.isNotEmpty()) m4aPreferred else deliveryPool
         return pool.maxByOrNull { it.averageBitrate }
     }
 
@@ -435,18 +607,32 @@ object YouTubeAudioSource {
     }
 
     /**
-     * Step 5: Converts technical exceptions into short, plain-language error messages.
+     * Step 6: Converts technical exceptions into short, plain-language error messages.
      */
-    private fun friendlyErrorMessage(error: Throwable): String = when (error) {
-        is ReCaptchaException -> "YouTube temporarily rate-limited requests. Try again shortly."
-        is UnknownHostException -> "No internet connection. Check Wi-Fi or mobile data."
-        is SocketTimeoutException -> "YouTube took too long to respond. Try again."
-        is ContentNotAvailableException -> "This song is unavailable, private, or region-locked."
-        is ExtractionException -> "Could not read YouTube data right now. Update NewPipeExtractor if this persists."
-        is IOException -> "Network error while contacting YouTube. Please try again."
-        else -> error.localizedMessage?.takeIf { it.isNotBlank() }
-            ?: "Could not load song from YouTube."
+    private fun friendlyErrorMessage(error: Throwable, httpCode: Int? = null): String {
+        val codeSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
+        return when (error) {
+            is ReCaptchaException -> "YouTube temporarily rate-limited requests$codeSuffix. Try again shortly."
+            is UnknownHostException -> "No internet connection. Check Wi-Fi or mobile data."
+            is SocketTimeoutException -> "YouTube took too long to respond. Try again."
+            is ContentNotAvailableException -> "This song is unavailable, private, or region-locked."
+            is ExtractionException -> "Could not read YouTube data right now$codeSuffix."
+            is IOException -> "Network error while contacting YouTube$codeSuffix. Please try again."
+            else -> error.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Could not load song from YouTube$codeSuffix."
+        }
     }
+
+    private fun safeEndpointForLog(url: String): String {
+        return try {
+            val parsed = URL(url)
+            "${parsed.protocol}://${parsed.host}${parsed.path}"
+        } catch (_: Exception) {
+            url.substringBefore('?')
+        }
+    }
+
+    private val HTTP_CODE_REGEX = Regex("\\b(?:HTTP|Response code|status)\\s*[:=]?\\s*([45]\\d\\d)\\b", RegexOption.IGNORE_CASE)
 
     /**
      * Minimal Downloader required by NewPipeExtractor, built with Android's standard
@@ -502,8 +688,15 @@ object YouTubeAudioSource {
                         }
                     }
 
+                    if (code >= 400) {
+                        Log.w(
+                            TAG,
+                            "HTTP error $code (${connection.responseMessage.orEmpty()}) for $method ${safeEndpointForLog(currentUrl)}"
+                        )
+                    }
+
                     if (code == 429) {
-                        throw ReCaptchaException("reCaptcha Challenge requested", currentUrl)
+                        throw ReCaptchaException("reCaptcha Challenge requested (HTTP 429)", currentUrl)
                     }
 
                     val message = connection.responseMessage.orEmpty()

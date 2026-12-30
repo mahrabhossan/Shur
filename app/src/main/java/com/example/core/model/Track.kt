@@ -18,7 +18,8 @@ data class Track(
     val albumArtUri: String? = null,
     val mimeType: String = "",
     val sizeBytes: Long = 0L,
-    val isCalm: Boolean = true
+    val isCalm: Boolean = true,
+    val dateAddedSeconds: Long = 0L
 ) {
     fun subtitle(isRetro: Boolean, showAlbum: Boolean = false): String {
         val meta = if (isRetro) formatRetro else formatMinimal

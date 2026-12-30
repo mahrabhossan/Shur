@@ -45,9 +45,12 @@ import com.example.core.state.FocusTimerEvent
 import com.example.core.state.FocusTimerState
 import com.example.core.state.IdentifyState
 import com.example.core.state.IdentifyStatus
+import com.example.core.state.FAVORITES_PLAYLIST_ID
 import com.example.core.state.LibraryAnalysisProgress
 import com.example.core.state.LibraryFilter
 import com.example.core.state.LibraryLoadState
+import com.example.core.state.LibrarySortConfig
+import com.example.core.state.LibrarySortOption
 import com.example.core.state.LibraryTab
 import com.example.core.state.ListeningEvent
 import com.example.core.state.ListeningEventType
@@ -57,6 +60,7 @@ import com.example.core.state.NoiseLevel
 import com.example.core.state.PlaybackProgressState
 import com.example.core.state.PlaybackState
 import com.example.core.state.PlayerEngine
+import com.example.core.state.PlaylistEngine
 import com.example.core.state.RecognitionTestEngine
 import com.example.core.state.RecognitionTestRunState
 import com.example.core.state.RecognitionTrial
@@ -67,10 +71,12 @@ import com.example.core.state.StatsEngine
 import com.example.core.state.TimerPhase
 import com.example.core.state.TimerPreset
 import com.example.core.state.TrackAudioFeatures
+import com.example.core.state.UserPlaylist
 import com.example.data.AudioAnalysisRepository
 import com.example.data.FocusPreferencesRepository
 import com.example.data.LocalAudioAnalyzer
 import com.example.data.MediaStoreAudioRepository
+import com.example.data.PlaylistRepository
 import com.example.data.ThemePreferencesRepository
 import com.example.online.YouTubeAudioSource
 import com.example.playback.PlaybackServiceContract
@@ -151,6 +157,7 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     private val focusRepository = FocusPreferencesRepository(application)
     private val mediaStoreRepository = MediaStoreAudioRepository(application)
     private val analysisRepository = AudioAnalysisRepository(application)
+    private val playlistRepository = PlaylistRepository(application)
     private val audioAnalyzer = LocalAudioAnalyzer(application)
 
     private val _currentHour = MutableStateFlow(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
@@ -225,11 +232,69 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     private val _libraryTab = MutableStateFlow(LibraryTab.SONGS)
     val libraryTab: StateFlow<LibraryTab> = _libraryTab.asStateFlow()
 
+    private val _librarySort = MutableStateFlow(LibrarySortConfig())
+    val librarySort: StateFlow<LibrarySortConfig> = _librarySort.asStateFlow()
+
+    val playlists: StateFlow<List<UserPlaylist>> = playlistRepository.playlists
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val savedTracks: StateFlow<List<Track>> = playlistRepository.savedTracks
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
+
+    val favoriteTrackIds: StateFlow<Set<String>> = playlists
+        .map { list ->
+            list.firstOrNull { it.id == FAVORITES_PLAYLIST_ID }
+                ?.tracks
+                ?.map { it.id }
+                ?.toSet()
+                .orEmpty()
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptySet()
+        )
+
+    private val playCountsByTrackId: StateFlow<Map<String, Int>> = analysisRepository.listeningEvents
+        .map { events ->
+            val counts = HashMap<String, Int>()
+            for (event in events) {
+                if (event.eventType == ListeningEventType.PLAY) {
+                    counts[event.trackId] = (counts[event.trackId] ?: 0) + 1
+                }
+            }
+            counts
+        }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyMap()
+        )
+
     val libraryCatalogState: StateFlow<FilteredLibraryCatalog> = combine(
         _playbackState.map { it.library }.distinctUntilChanged(),
-        _searchQuery
-    ) { library, query ->
-        LibraryFilter.buildCatalog(library, query)
+        _searchQuery,
+        _librarySort,
+        playCountsByTrackId
+    ) { library, query, sortConfig, playCounts ->
+        LibraryFilter.buildCatalog(
+            tracks = library,
+            query = query,
+            sortConfig = sortConfig,
+            playCountsByTrackId = playCounts
+        )
     }.flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
@@ -327,13 +392,18 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     private var volumeFadeJob: Job? = null
     private var analysisJob: Job? = null
     private var onlineSearchJob: Job? = null
+    private var onlineSuggestionJob: Job? = null
     private var activeOnlineSearchQuery: String? = null
     private var onlinePlayJob: Job? = null
+    private var onlineRetryJob: Job? = null
     private var activeOnlinePlayTrackId: String? = null
     private var onlinePreloadJob: Job? = null
     private var onlineNextPreloadJob: Job? = null
     private var onlineAutoplayJob: Job? = null
     private var onlineAutoplayForId: String? = null
+    private val onlineRetryCounts = HashMap<String, Int>()
+    private var mixedPlaybackQueue: List<Track> = emptyList()
+    private var mixedPlaybackIndex: Int = -1
     private var isSavingCustomTheme = false
     private val lastTapMsByAction = HashMap<String, Long>()
     private val playedOnlineHistory = LinkedHashSet<String>()
@@ -428,6 +498,20 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
             syncFromController()
 
             if (newId != null && controller != null) {
+                if (YouTubeAudioSource.isYouTubeTrack(newId)) {
+                    val activeUri = controller.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                    if (activeUri.isNotBlank() && YouTubeAudioSource.isStreamUrlExpired(activeUri)) {
+                        Log.w("ShurViewModel", "Preloaded YouTube URL for $newId expired; refreshing before playback")
+                        YouTubeAudioSource.invalidateStreamCache(newId)
+                        retryOnlineStreamWithFreshUrl(
+                            trackId = newId,
+                            resumePositionMs = 0L,
+                            isRetry = false,
+                            causeHttpCode = null
+                        )
+                        return
+                    }
+                }
                 preloadNextQueuedOnlineStream(controller)
                 maybeEnqueueAutoplayAhead(controller, currentTrackId = newId)
             }
@@ -436,7 +520,23 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         override fun onPlaybackStateChanged(playbackState: Int) {
             syncFromController()
             val controller = mediaController
-            if (playbackState == Player.STATE_ENDED && controller != null) {
+            if (playbackState == Player.STATE_READY && controller != null) {
+                val activeId = controller.currentMediaItem?.mediaId ?: _playbackState.value.currentTrackId
+                if (activeId != null && YouTubeAudioSource.isYouTubeTrack(activeId)) {
+                    onlineRetryCounts.remove(activeId)
+                }
+            } else if (playbackState == Player.STATE_ENDED && controller != null) {
+                if (mixedPlaybackQueue.isNotEmpty() && controller.repeatMode != Player.REPEAT_MODE_ONE) {
+                    val hasNextInMixed = mixedPlaybackIndex + 1 < mixedPlaybackQueue.size
+                    if (hasNextInMixed) {
+                        advanceMixedQueue(delta = 1)
+                        return
+                    } else if (controller.repeatMode == Player.REPEAT_MODE_ALL) {
+                        mixedPlaybackIndex = -1
+                        advanceMixedQueue(delta = 1)
+                        return
+                    }
+                }
                 val activeId = controller.currentMediaItem?.mediaId ?: _playbackState.value.currentTrackId
                 if (activeId != null &&
                     YouTubeAudioSource.isYouTubeTrack(activeId) &&
@@ -471,23 +571,49 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            Log.e("ShurViewModel", "Playback error: ${error.errorCodeName}", error)
-            val currentId = _playbackState.value.currentTrackId
+            val controller = mediaController
+            val currentId = controller?.currentMediaItem?.mediaId ?: _playbackState.value.currentTrackId
             val isOnline = YouTubeAudioSource.isYouTubeTrack(currentId)
-            if (isOnline) {
-                // Drop expired stream URL so retrying fetches a fresh link.
+            val httpCode = YouTubeAudioSource.extractHttpStatusCode(error)
+            val rootCause = error.cause
+            Log.e(
+                "ShurViewModel",
+                "Playback error: track=$currentId errorCode=${error.errorCodeName} httpCode=${httpCode ?: "none"} cause=${rootCause?.javaClass?.simpleName}: ${rootCause?.message}",
+                error
+            )
+            if (isOnline && currentId != null) {
+                // Drop stale/403 stream URL immediately so the retry fetches a brand-new URL.
                 YouTubeAudioSource.invalidateStreamCache(currentId)
+                val attemptsUsed = onlineRetryCounts[currentId] ?: 0
+                if (attemptsUsed < YouTubeAudioSource.MAX_STREAM_RETRIES) {
+                    val resumePos = controller?.currentPosition?.takeIf { it > 2_000L } ?: 0L
+                    Log.w(
+                        "ShurViewModel",
+                        "Retrying YouTube stream for $currentId (attempt ${attemptsUsed + 1}/${YouTubeAudioSource.MAX_STREAM_RETRIES}, httpCode=${httpCode ?: "none"})"
+                    )
+                    retryOnlineStreamWithFreshUrl(
+                        trackId = currentId,
+                        resumePositionMs = resumePos,
+                        isRetry = true,
+                        causeHttpCode = httpCode
+                    )
+                    return
+                }
             }
             val title = _playbackState.value.currentTrack?.title
+            val httpSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
             val detail = error.errorCodeName.takeIf { it.isNotBlank() }
             val message = when {
-                isOnline && !title.isNullOrBlank() -> "Could not stream \"$title\". Try playing it again."
+                isOnline && !title.isNullOrBlank() -> "Could not stream \"$title\"$httpSuffix. Try playing it again."
                 !title.isNullOrBlank() && detail != null -> "Could not play \"$title\" ($detail)"
                 !title.isNullOrBlank() -> "Could not play \"$title\""
                 else -> null
             }
             if (isOnline && message != null) {
-                _onlineState.value = _onlineState.value.copy(errorMessage = message)
+                _onlineState.value = _onlineState.value.copy(
+                    loadingTrackId = null,
+                    errorMessage = message
+                )
             }
             _playbackErrors.tryEmit(message)
             syncFromController()
@@ -498,6 +624,7 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         connectMediaController()
         restoreCalmQueue()
         restoreFocusPreferences()
+        viewModelScope.launch { playlistRepository.ensureFavoritesExists() }
         observeFingerprintIndexCount()
         checkAndScanLibrary()
         startPositionPoller()
@@ -673,6 +800,7 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 wifiOnly = saved.onlineWifiOnly,
                 autoplayEnabled = saved.onlineAutoplay
             )
+            _librarySort.value = saved.librarySort
             val controller = mediaController
             if (controller == null || (controller.mediaItemCount == 0 && !controller.isPlaying)) {
                 _playbackState.value = _playbackState.value.copy(playbackSpeed = saved.playbackSpeed)
@@ -1089,8 +1217,16 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Player actions powered by Media3 MediaController
-    fun playTrack(trackId: String, queueOverride: List<Track>? = null) {
-        if (!allowActionTap("play_track:$trackId", 260L)) return
+    fun playTrack(
+        trackId: String,
+        queueOverride: List<Track>? = null,
+        keepMixedQueue: Boolean = false
+    ) {
+        if (!keepMixedQueue && !allowActionTap("play_track:$trackId", 260L)) return
+        if (!keepMixedQueue) {
+            mixedPlaybackQueue = emptyList()
+            mixedPlaybackIndex = -1
+        }
         val sourceTracks = queueOverride ?: _playbackState.value.library
         queueLoadJob?.cancel()
         queueLoadJob = viewModelScope.launch {
@@ -1283,6 +1419,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun nextTrack() {
+        if (mixedPlaybackQueue.isNotEmpty()) {
+            advanceMixedQueue(delta = 1)
+            return
+        }
         val controller = mediaController
         if (controller != null && controller.mediaItemCount > 0) {
             try {
@@ -1327,6 +1467,15 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun previousTrack() {
+        val currentPos = _playbackProgress.value.positionSeconds
+        if (mixedPlaybackQueue.isNotEmpty()) {
+            if (currentPos > 4) {
+                seekToFraction(0f)
+            } else {
+                advanceMixedQueue(delta = -1)
+            }
+            return
+        }
         val controller = mediaController
         if (controller != null && controller.mediaItemCount > 0) {
             try {
@@ -1371,6 +1520,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     fun shuffleAll() {
         if (!allowActionTap("shuffle_all", 350L)) return
+        mixedPlaybackQueue = emptyList()
+        mixedPlaybackIndex = -1
         val library = _playbackState.value.library
         queueLoadJob?.cancel()
         queueLoadJob = viewModelScope.launch {
@@ -1513,6 +1664,188 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         _playbackState.value = updated
         viewModelScope.launch {
             themeRepository.saveCalmQueueIds(updated.calmQueueIds)
+        }
+    }
+
+    // Library Sorting (persisted locally via DataStore)
+    fun setLibrarySortOption(option: LibrarySortOption) {
+        val current = _librarySort.value
+        val updated = if (current.option == option) {
+            current.copy(ascending = !current.ascending)
+        } else {
+            LibrarySortConfig(option = option, ascending = option.defaultAscending)
+        }
+        _librarySort.value = updated
+        viewModelScope.launch {
+            focusRepository.saveLibrarySort(updated)
+        }
+    }
+
+    fun setLibrarySortDirection(ascending: Boolean) {
+        val updated = _librarySort.value.copy(ascending = ascending)
+        _librarySort.value = updated
+        viewModelScope.launch {
+            focusRepository.saveLibrarySort(updated)
+        }
+    }
+
+    // Favorites & Playlists (persisted locally in Room; supports both local & YouTube tracks)
+    fun toggleFavorite(track: Track) {
+        viewModelScope.launch {
+            val added = playlistRepository.toggleFavorite(track)
+            if (YouTubeAudioSource.isYouTubeTrack(track.id)) {
+                _playbackState.value = _playbackState.value.copy(
+                    onlineTracksById = _playbackState.value.onlineTracksById + (track.id to track)
+                )
+            }
+            _playbackMessages.tryEmit(if (added) "Added to Favorites" else "Removed from Favorites")
+        }
+    }
+
+    fun toggleFavoriteById(trackId: String) {
+        val track = _playbackState.value.currentTrack?.takeIf { it.id == trackId }
+            ?: libraryTrackById[trackId]
+            ?: _playbackState.value.onlineTracksById[trackId]
+            ?: _playbackState.value.recoveredTracksById[trackId]
+            ?: savedTracks.value.firstOrNull { it.id == trackId }
+            ?: return
+        toggleFavorite(track)
+    }
+
+    fun createPlaylist(name: String, onCreated: ((String) -> Unit)? = null) {
+        val clean = PlaylistEngine.normalizeName(name)
+        if (clean.isEmpty()) {
+            _playbackErrors.tryEmit("Enter a playlist name.")
+            return
+        }
+        viewModelScope.launch {
+            val id = playlistRepository.createPlaylist(clean)
+            if (id != null) {
+                _playbackMessages.tryEmit("Created playlist \"$clean\"")
+                onCreated?.invoke(id)
+            }
+        }
+    }
+
+    fun renamePlaylist(playlistId: String, newName: String) {
+        val clean = PlaylistEngine.normalizeName(newName)
+        if (clean.isEmpty()) {
+            _playbackErrors.tryEmit("Enter a playlist name.")
+            return
+        }
+        viewModelScope.launch {
+            val renamed = playlistRepository.renamePlaylist(playlistId, clean)
+            if (renamed) {
+                _playbackMessages.tryEmit("Renamed to \"$clean\"")
+            }
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            playlistRepository.deletePlaylist(playlistId)
+            _playbackMessages.tryEmit("Playlist deleted")
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: Track) {
+        viewModelScope.launch {
+            val added = playlistRepository.addTrackToPlaylist(playlistId, track)
+            if (YouTubeAudioSource.isYouTubeTrack(track.id)) {
+                _playbackState.value = _playbackState.value.copy(
+                    onlineTracksById = _playbackState.value.onlineTracksById + (track.id to track)
+                )
+            }
+            val playlistName = playlists.value.firstOrNull { it.id == playlistId }?.name ?: "playlist"
+            _playbackMessages.tryEmit(
+                if (added) "Added to $playlistName" else "Already in $playlistName"
+            )
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        viewModelScope.launch {
+            playlistRepository.removeTrackFromPlaylist(playlistId, trackId)
+        }
+    }
+
+    fun moveTrackInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        viewModelScope.launch {
+            playlistRepository.moveTrackInPlaylist(playlistId, fromIndex, toIndex)
+        }
+    }
+
+    fun playPlaylist(
+        playlist: UserPlaylist,
+        startIndex: Int = 0,
+        shuffle: Boolean = false,
+        onReady: (() -> Unit)? = null
+    ) {
+        if (playlist.tracks.isEmpty()) {
+            _playbackErrors.tryEmit("This playlist has no songs yet.")
+            return
+        }
+        val ordered = PlaylistEngine.buildQueue(
+            tracks = playlist.tracks,
+            startIndex = startIndex,
+            shuffle = shuffle
+        )
+        if (ordered.isEmpty()) return
+
+        // Register all YouTube track snapshots in memory so Now Playing / Mini Player display cleanly.
+        val onlineEntries = ordered.filter { YouTubeAudioSource.isYouTubeTrack(it.id) }
+        if (onlineEntries.isNotEmpty()) {
+            _playbackState.value = _playbackState.value.copy(
+                onlineTracksById = _playbackState.value.onlineTracksById + onlineEntries.associateBy { it.id }
+            )
+        }
+
+        val allLocal = onlineEntries.isEmpty()
+        val allOnline = onlineEntries.size == ordered.size
+
+        when {
+            allLocal -> {
+                mixedPlaybackQueue = emptyList()
+                mixedPlaybackIndex = -1
+                playTrack(ordered.first().id, queueOverride = ordered)
+                onReady?.invoke()
+            }
+
+            allOnline -> {
+                mixedPlaybackQueue = emptyList()
+                mixedPlaybackIndex = -1
+                playOnlineTrack(ordered.first(), queueOverride = ordered, onReady = onReady)
+            }
+
+            else -> {
+                // Mixed local + YouTube playlist: keep the ordered queue locally and resolve online URLs just before playing.
+                mixedPlaybackQueue = ordered
+                mixedPlaybackIndex = 0
+                playMixedQueueEntry(ordered.first(), onReady = onReady)
+            }
+        }
+    }
+
+    private fun advanceMixedQueue(delta: Int) {
+        val queue = mixedPlaybackQueue
+        if (queue.isEmpty()) return
+        val nextIndex = (mixedPlaybackIndex + delta).let { candidate ->
+            when {
+                candidate < 0 -> queue.lastIndex
+                candidate >= queue.size -> 0
+                else -> candidate
+            }
+        }
+        mixedPlaybackIndex = nextIndex
+        playMixedQueueEntry(queue[nextIndex])
+    }
+
+    private fun playMixedQueueEntry(track: Track, onReady: (() -> Unit)? = null) {
+        if (YouTubeAudioSource.isYouTubeTrack(track.id)) {
+            playOnlineTrack(track, queueOverride = listOf(track), keepMixedQueue = true, onReady = onReady)
+        } else {
+            playTrack(track.id, queueOverride = listOf(track), keepMixedQueue = true)
+            onReady?.invoke()
         }
     }
 
@@ -2268,7 +2601,61 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     // Online YouTube audio actions (delegated to single-file YouTubeAudioSource; streaming only, no downloads)
     fun updateOnlineQuery(query: String) {
-        _onlineState.value = _onlineState.value.copy(query = query, errorMessage = null)
+        onlineSuggestionJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < YouTubeAudioSource.MIN_SUGGESTION_CHARS) {
+            _onlineState.value = _onlineState.value.copy(
+                query = query,
+                suggestions = emptyList(),
+                isLoadingSuggestions = false,
+                errorMessage = null
+            )
+            return
+        }
+
+        _onlineState.value = _onlineState.value.copy(
+            query = query,
+            isLoadingSuggestions = true,
+            errorMessage = null
+        )
+
+        val app = getApplication<Application>()
+        val wifiOnly = _onlineState.value.wifiOnly
+        onlineSuggestionJob = viewModelScope.launch {
+            delay(300L)
+            when (val outcome = YouTubeAudioSource.getSearchSuggestions(app, trimmed, wifiOnly)) {
+                is YouTubeAudioSource.Outcome.Success -> {
+                    if (_onlineState.value.query.trim() == trimmed) {
+                        _onlineState.value = _onlineState.value.copy(
+                            suggestions = outcome.value,
+                            isLoadingSuggestions = false
+                        )
+                    }
+                }
+
+                is YouTubeAudioSource.Outcome.Failure -> {
+                    if (_onlineState.value.query.trim() == trimmed) {
+                        _onlineState.value = _onlineState.value.copy(
+                            suggestions = emptyList(),
+                            isLoadingSuggestions = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectOnlineSuggestion(suggestion: String) {
+        val clean = suggestion.trim()
+        if (clean.isEmpty()) return
+        onlineSuggestionJob?.cancel()
+        _onlineState.value = _onlineState.value.copy(
+            query = clean,
+            suggestions = emptyList(),
+            isLoadingSuggestions = false,
+            errorMessage = null
+        )
+        searchOnlineSongs()
     }
 
     fun dismissOnlineError() {
@@ -2297,9 +2684,12 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun searchOnlineSongs() {
+        onlineSuggestionJob?.cancel()
         val query = _onlineState.value.query.trim()
         if (query.isEmpty()) {
             _onlineState.value = _onlineState.value.copy(
+                suggestions = emptyList(),
+                isLoadingSuggestions = false,
                 errorMessage = "Type a song title or artist name to search."
             )
             return
@@ -2315,6 +2705,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         onlineSearchJob = viewModelScope.launch {
             _onlineState.value = _onlineState.value.copy(
                 isSearching = true,
+                suggestions = emptyList(),
+                isLoadingSuggestions = false,
                 errorMessage = null
             )
             when (val outcome = YouTubeAudioSource.searchSongs(app, query, wifiOnly)) {
@@ -2376,10 +2768,15 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     fun playOnlineTrack(
         track: Track,
         queueOverride: List<Track>? = null,
+        keepMixedQueue: Boolean = false,
         onReady: (() -> Unit)? = null
     ) {
-        if (onlinePlayJob?.isActive == true && activeOnlinePlayTrackId == track.id) {
+        if (!keepMixedQueue && onlinePlayJob?.isActive == true && activeOnlinePlayTrackId == track.id) {
             return
+        }
+        if (!keepMixedQueue) {
+            mixedPlaybackQueue = emptyList()
+            mixedPlaybackIndex = -1
         }
         val app = getApplication<Application>()
         val wifiOnly = _onlineState.value.wifiOnly
@@ -2388,6 +2785,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         } ?: listOf(track)
 
         activeOnlinePlayTrackId = track.id
+        onlineRetryCounts.remove(track.id)
+        onlineRetryJob?.cancel()
         onlinePreloadJob?.cancel()
         onlineNextPreloadJob?.cancel()
         onlineAutoplayJob?.cancel()
@@ -2396,95 +2795,238 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         onlinePlayJob = viewModelScope.launch {
             _onlineState.value = _onlineState.value.copy(
                 loadingTrackId = track.id,
+                suggestions = emptyList(),
+                isLoadingSuggestions = false,
                 errorMessage = null
             )
 
             try {
-                when (val outcome = YouTubeAudioSource.resolveAudioStream(app, track, wifiOnly)) {
-                    is YouTubeAudioSource.Outcome.Failure -> {
-                        _onlineState.value = _onlineState.value.copy(
-                            loadingTrackId = null,
-                            errorMessage = outcome.message
+                // Always fetch a fresh stream URL right before playing so expired preloaded links are never reused.
+                var lastFailureMessage: String? = null
+                var lastHttpCode: Int? = null
+                for (attempt in 0..YouTubeAudioSource.MAX_STREAM_RETRIES) {
+                    if (!isActive) return@launch
+                    if (attempt > 0) {
+                        onlineRetryCounts[track.id] = attempt
+                        Log.w(
+                            "ShurViewModel",
+                            "Retrying fresh YouTube stream URL for ${track.id} (attempt $attempt/${YouTubeAudioSource.MAX_STREAM_RETRIES})"
                         )
-                        _playbackErrors.tryEmit(outcome.message)
+                        YouTubeAudioSource.invalidateStreamCache(track.id)
+                        delay(300L)
                     }
 
-                    is YouTubeAudioSource.Outcome.Success -> {
-                        val resolved = outcome.value
-                        val playableTrack = resolved.track.copy(
-                            contentUri = resolved.streamUrl,
-                            mimeType = resolved.mimeType.orEmpty()
-                        )
-                        val mediaItem = withContext(Dispatchers.Default) {
-                            playableTrack.toMediaItemOrNull()
+                    val outcome = YouTubeAudioSource.resolveAudioStream(
+                        context = app,
+                        track = track,
+                        wifiOnly = wifiOnly,
+                        forceRefresh = true
+                    )
+                    when (outcome) {
+                        is YouTubeAudioSource.Outcome.Failure -> {
+                            lastFailureMessage = outcome.message
+                            lastHttpCode = outcome.httpStatusCode
+                            Log.w(
+                                "ShurViewModel",
+                                "Stream resolution failed for ${track.id} (attempt $attempt, httpCode=${lastHttpCode ?: "none"}): ${outcome.message}"
+                            )
                         }
-                        if (mediaItem == null) {
-                            val msg = "Could not open audio stream for \"${track.title}\"."
+
+                        is YouTubeAudioSource.Outcome.Success -> {
+                            val resolved = outcome.value
+                            val playableTrack = resolved.track.copy(
+                                contentUri = resolved.streamUrl,
+                                mimeType = resolved.mimeType.orEmpty()
+                            )
+                            val mediaItem = withContext(Dispatchers.Default) {
+                                playableTrack.toMediaItemOrNull()
+                            }
+                            if (mediaItem == null) {
+                                lastFailureMessage = "Could not open audio stream for \"${track.title}\"."
+                                continue
+                            }
+
+                            playedOnlineHistory.add(resolved.track.id)
+                            val updatedOnlineMap = withContext(Dispatchers.Default) {
+                                _playbackState.value.onlineTracksById +
+                                    activeQueue.associateBy { it.id } +
+                                    (resolved.track.id to resolved.track)
+                            }
+
+                            val controller = mediaController
+                            if (controller != null) {
+                                try {
+                                    controller.setMediaItems(listOf(mediaItem), 0, 0L)
+                                    controller.prepare()
+                                    controller.play()
+                                } catch (e: Exception) {
+                                    val httpCode = YouTubeAudioSource.extractHttpStatusCode(e)
+                                    lastHttpCode = httpCode
+                                    Log.e(
+                                        "ShurViewModel",
+                                        "Failed to start online stream for ${track.id} (attempt $attempt, httpCode=${httpCode ?: "none"})",
+                                        e
+                                    )
+                                    YouTubeAudioSource.invalidateStreamCache(track.id)
+                                    val httpSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
+                                    lastFailureMessage = "Could not stream \"${track.title}\"$httpSuffix."
+                                    continue
+                                }
+                            }
+
+                            _playbackProgress.value = PlaybackProgressState(
+                                positionSeconds = 0,
+                                durationSeconds = resolved.track.durationSeconds
+                            )
+                            _playbackState.value = _playbackState.value.copy(
+                                onlineTracksById = updatedOnlineMap,
+                                currentTrackId = resolved.track.id,
+                                positionSeconds = 0,
+                                durationSeconds = resolved.track.durationSeconds,
+                                isPlaying = true,
+                                isBuffering = true,
+                                queueIds = activeQueue.map { it.id }
+                            )
                             _onlineState.value = _onlineState.value.copy(
                                 loadingTrackId = null,
-                                errorMessage = msg
+                                errorMessage = null
                             )
-                            _playbackErrors.tryEmit(msg)
+                            onReady?.invoke()
+
+                            if (!keepMixedQueue) {
+                                // Pre-resolve upcoming tracks so skips & end-of-song transitions stay snappy.
+                                val startIdx = activeQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                val upcoming = activeQueue.drop(startIdx + 1).take(3)
+                                if (upcoming.isNotEmpty() && controller != null) {
+                                    preloadUpcomingOnlineTracks(upcoming, wifiOnly)
+                                } else if (_onlineState.value.autoplayEnabled && controller != null) {
+                                    scheduleOnlineAutoplay(resolved.track, playImmediatelyIfEnded = false)
+                                }
+                            }
                             return@launch
                         }
+                    }
+                }
 
-                        playedOnlineHistory.add(resolved.track.id)
-                        val updatedOnlineMap = withContext(Dispatchers.Default) {
-                            _playbackState.value.onlineTracksById +
-                                activeQueue.associateBy { it.id } +
-                                (resolved.track.id to resolved.track)
-                        }
+                val finalMessage = lastFailureMessage ?: "Could not stream \"${track.title}\"."
+                Log.e(
+                    "ShurViewModel",
+                    "Giving up on YouTube stream for ${track.id} after ${YouTubeAudioSource.MAX_STREAM_RETRIES} retries (httpCode=${lastHttpCode ?: "none"}): $finalMessage"
+                )
+                _onlineState.value = _onlineState.value.copy(
+                    loadingTrackId = null,
+                    errorMessage = finalMessage
+                )
+                _playbackErrors.tryEmit(finalMessage)
+            } finally {
+                if (activeOnlinePlayTrackId == track.id) {
+                    activeOnlinePlayTrackId = null
+                }
+            }
+        }
+    }
 
-                        val controller = mediaController
-                        if (controller != null) {
-                            try {
-                                controller.setMediaItems(listOf(mediaItem), 0, 0L)
-                                controller.prepare()
-                                controller.play()
-                            } catch (e: Exception) {
-                                Log.e("ShurViewModel", "Failed to start online stream", e)
-                                val msg = "Could not stream \"${track.title}\"."
-                                _onlineState.value = _onlineState.value.copy(
-                                    loadingTrackId = null,
-                                    errorMessage = msg
-                                )
-                                _playbackErrors.tryEmit(msg)
-                                return@launch
-                            }
-                        }
+    /**
+     * Fetches a fresh stream URL for a queued/playing YouTube track after an error, 403,
+     * or expired preloaded URL, and swaps it into Media3 seamlessly.
+     */
+    private fun retryOnlineStreamWithFreshUrl(
+        trackId: String,
+        resumePositionMs: Long,
+        isRetry: Boolean,
+        causeHttpCode: Int?
+    ) {
+        val track = resolveOnlineTrack(trackId) ?: run {
+            val httpSuffix = if (causeHttpCode != null) " (HTTP $causeHttpCode)" else ""
+            val msg = "Could not stream song$httpSuffix. Try playing it again."
+            _onlineState.value = _onlineState.value.copy(loadingTrackId = null, errorMessage = msg)
+            _playbackErrors.tryEmit(msg)
+            return
+        }
 
-                        _playbackProgress.value = PlaybackProgressState(
-                            positionSeconds = 0,
-                            durationSeconds = resolved.track.durationSeconds
+        val app = getApplication<Application>()
+        val wifiOnly = _onlineState.value.wifiOnly
+        if (isRetry) {
+            onlineRetryCounts[trackId] = (onlineRetryCounts[trackId] ?: 0) + 1
+        }
+        onlineRetryJob?.cancel()
+        onlineRetryJob = viewModelScope.launch {
+            _playbackState.value = _playbackState.value.copy(isBuffering = true)
+            _onlineState.value = _onlineState.value.copy(loadingTrackId = trackId)
+            when (val outcome = YouTubeAudioSource.resolveAudioStream(app, track, wifiOnly, forceRefresh = true)) {
+                is YouTubeAudioSource.Outcome.Failure -> {
+                    val attemptsUsed = onlineRetryCounts[trackId] ?: 0
+                    val httpCode = outcome.httpStatusCode ?: causeHttpCode
+                    Log.e(
+                        "ShurViewModel",
+                        "Fresh URL retry failed for $trackId (attempt $attemptsUsed/${YouTubeAudioSource.MAX_STREAM_RETRIES}, httpCode=${httpCode ?: "none"}): ${outcome.message}"
+                    )
+                    if (attemptsUsed < YouTubeAudioSource.MAX_STREAM_RETRIES) {
+                        delay(350L)
+                        retryOnlineStreamWithFreshUrl(
+                            trackId = trackId,
+                            resumePositionMs = resumePositionMs,
+                            isRetry = true,
+                            causeHttpCode = httpCode
                         )
+                    } else {
+                        val httpSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
+                        val msg = "Could not stream \"${track.title}\"$httpSuffix. Try playing it again."
+                        _onlineState.value = _onlineState.value.copy(loadingTrackId = null, errorMessage = msg)
+                        _playbackState.value = _playbackState.value.copy(isBuffering = false)
+                        _playbackErrors.tryEmit(msg)
+                    }
+                }
+
+                is YouTubeAudioSource.Outcome.Success -> {
+                    val resolved = outcome.value
+                    val playable = resolved.track.copy(
+                        contentUri = resolved.streamUrl,
+                        mimeType = resolved.mimeType.orEmpty()
+                    )
+                    val newItem = withContext(Dispatchers.Default) { playable.toMediaItemOrNull() }
+                    val controller = mediaController
+                    if (newItem == null || controller == null) {
+                        _onlineState.value = _onlineState.value.copy(loadingTrackId = null)
+                        _playbackState.value = _playbackState.value.copy(isBuffering = false)
+                        return@launch
+                    }
+
+                    try {
+                        val currentIndex = controller.currentMediaItemIndex
+                        if (currentIndex in 0 until controller.mediaItemCount &&
+                            controller.getMediaItemAt(currentIndex).mediaId == trackId
+                        ) {
+                            controller.replaceMediaItem(currentIndex, newItem)
+                            controller.seekTo(currentIndex, resumePositionMs.coerceAtLeast(0L))
+                        } else {
+                            controller.setMediaItems(listOf(newItem), 0, resumePositionMs.coerceAtLeast(0L))
+                        }
+                        controller.prepare()
+                        controller.play()
                         _playbackState.value = _playbackState.value.copy(
-                            onlineTracksById = updatedOnlineMap,
-                            currentTrackId = resolved.track.id,
-                            positionSeconds = 0,
-                            durationSeconds = resolved.track.durationSeconds,
+                            onlineTracksById = _playbackState.value.onlineTracksById +
+                                (resolved.track.id to resolved.track),
                             isPlaying = true,
-                            isBuffering = true,
-                            queueIds = activeQueue.map { it.id }
+                            isBuffering = true
                         )
                         _onlineState.value = _onlineState.value.copy(
                             loadingTrackId = null,
                             errorMessage = null
                         )
-                        onReady?.invoke()
-
-                        // Pre-resolve upcoming tracks immediately so skips & end-of-song transitions stay instant.
-                        val startIdx = activeQueue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                        val upcoming = activeQueue.drop(startIdx + 1).take(3)
-                        if (upcoming.isNotEmpty() && controller != null) {
-                            preloadUpcomingOnlineTracks(upcoming, wifiOnly)
-                        } else if (_onlineState.value.autoplayEnabled && controller != null) {
-                            scheduleOnlineAutoplay(resolved.track, playImmediatelyIfEnded = false)
-                        }
+                    } catch (e: Exception) {
+                        val httpCode = YouTubeAudioSource.extractHttpStatusCode(e)
+                        Log.e(
+                            "ShurViewModel",
+                            "Failed applying refreshed stream for $trackId (httpCode=${httpCode ?: "none"})",
+                            e
+                        )
+                        val httpSuffix = if (httpCode != null) " (HTTP $httpCode)" else ""
+                        val msg = "Could not stream \"${track.title}\"$httpSuffix. Try playing it again."
+                        _onlineState.value = _onlineState.value.copy(loadingTrackId = null, errorMessage = msg)
+                        _playbackState.value = _playbackState.value.copy(isBuffering = false)
+                        _playbackErrors.tryEmit(msg)
                     }
-                }
-            } finally {
-                if (activeOnlinePlayTrackId == track.id) {
-                    activeOnlinePlayTrackId = null
                 }
             }
         }
@@ -2542,6 +3084,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 val outcome = YouTubeAudioSource.prefetchAudioStream(app, next, wifiOnly)
                 if (outcome is YouTubeAudioSource.Outcome.Success) {
                     val resolved = outcome.value
+                    if (YouTubeAudioSource.isStreamExpired(resolved)) {
+                        YouTubeAudioSource.invalidateStreamCache(resolved.track.id)
+                        continue
+                    }
                     val playable = resolved.track.copy(
                         contentUri = resolved.streamUrl,
                         mimeType = resolved.mimeType.orEmpty()
@@ -2650,6 +3196,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                             is YouTubeAudioSource.Outcome.Failure -> continue
                             is YouTubeAudioSource.Outcome.Success -> {
                                 val resolved = resolvedOutcome.value
+                                if (YouTubeAudioSource.isStreamExpired(resolved)) {
+                                    YouTubeAudioSource.invalidateStreamCache(resolved.track.id)
+                                    continue
+                                }
                                 val playable = resolved.track.copy(
                                     contentUri = resolved.streamUrl,
                                     mimeType = resolved.mimeType.orEmpty()
@@ -2764,7 +3314,9 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         identifyJob?.cancel()
         testTrialJob?.cancel()
         onlineSearchJob?.cancel()
+        onlineSuggestionJob?.cancel()
         onlinePlayJob?.cancel()
+        onlineRetryJob?.cancel()
         onlinePreloadJob?.cancel()
         onlineNextPreloadJob?.cancel()
         onlineAutoplayJob?.cancel()

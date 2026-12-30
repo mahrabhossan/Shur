@@ -33,6 +33,7 @@ class MediaStoreAudioRepository(private val context: Context) {
             add(MediaStore.Audio.Media.SIZE)
             add(MediaStore.Audio.Media.ALBUM_ID)
             add(MediaStore.Audio.Media.YEAR)
+            add(MediaStore.Audio.Media.DATE_ADDED)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 add(MediaStore.Audio.Media.RELATIVE_PATH)
             } else {
@@ -64,6 +65,7 @@ class MediaStoreAudioRepository(private val context: Context) {
                 val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
                 val albumIdCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
                 val yearCol = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
+                val dateAddedCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_ADDED)
                 val relPathCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.RELATIVE_PATH)
                 } else {
@@ -97,6 +99,7 @@ class MediaStoreAudioRepository(private val context: Context) {
                     val sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L
                     val albumId = if (albumIdCol >= 0) cursor.getLong(albumIdCol) else -1L
                     val year = if (yearCol >= 0) cursor.getInt(yearCol).coerceAtLeast(0) else 0
+                    val dateAddedSeconds = if (dateAddedCol >= 0) cursor.getLong(dateAddedCol).coerceAtLeast(0L) else 0L
 
                     val folder = when {
                         relPathCol >= 0 -> {
@@ -141,7 +144,8 @@ class MediaStoreAudioRepository(private val context: Context) {
                             contentUri = contentUri,
                             albumArtUri = albumArtUri,
                             mimeType = mimeType,
-                            sizeBytes = sizeBytes
+                            sizeBytes = sizeBytes,
+                            dateAddedSeconds = dateAddedSeconds
                         )
                     )
                 }

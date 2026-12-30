@@ -9,17 +9,18 @@
 
     <!-- Library -->
     <string name="library_title">Library</string>
-    <string name="library_subtitle_minimal">Offline · %1$d local tracks</string>
+    <string name="library_subtitle_minimal">%1$d local tracks</string>
     <string name="library_subtitle_retro">SIDE A · %1$d LOCAL TRACKS</string>
-    <string name="library_subtitle_one_minimal">Offline · 1 local track</string>
+    <string name="library_subtitle_one_minimal">1 local track</string>
     <string name="library_subtitle_one_retro">SIDE A · 1 LOCAL TRACK</string>
-    <string name="library_subtitle_offline">Offline · Device audio</string>
-    <string name="library_subtitle_retro_offline">OFFLINE · DEVICE AUDIO</string>
+    <string name="library_subtitle_offline">Device audio</string>
+    <string name="library_subtitle_retro_offline">DEVICE AUDIO</string>
     <string name="library_search_hint_minimal">Search songs, artists, folders</string>
     <string name="library_search_hint_retro">Search records, artists, tapes</string>
     <string name="library_tab_songs">Songs</string>
     <string name="library_tab_albums">Albums</string>
     <string name="library_tab_folders">Folders</string>
+    <string name="library_tab_playlists">Playlists</string>
     <string name="library_empty_search">No matching tracks found</string>
     <string name="library_shuffle_desc">Shuffle all local tracks</string>
     <string name="library_rescan_desc">Rescan device audio</string>
@@ -151,7 +152,8 @@
     <string name="now_playing_go_library">Open library</string>
     <string name="now_playing_collapse_desc">Back to library</string>
     <string name="now_playing_queue_desc">Open calm queue</string>
-    <string name="now_playing_bookmark_desc">Save track to calm queue</string>
+    <string name="now_playing_bookmark_desc">Toggle favorite</string>
+    <string name="now_playing_add_to_playlist_desc">Add to playlist</string>
     <string name="now_playing_shuffle_desc">Toggle shuffle</string>
     <string name="now_playing_prev_desc">Previous track</string>
     <string name="now_playing_next_desc">Next track</string>
@@ -188,8 +190,8 @@
     <string name="sleep_sheet_custom_hint">Minutes</string>
     <string name="sleep_sheet_set">Set</string>
     <string name="sleep_sheet_invalid">Enter minutes from 1 to 480</string>
-    <string name="library_analysis_running">Analysing tempo &amp; energy (%1$d/%2$d)…</string>
-    <string name="library_analysis_ready">%1$d songs analysed · offline</string>
+    <string name="library_analysis_running">Analysing library (%1$d/%2$d)…</string>
+    <string name="library_analysis_ready">%1$d songs ready</string>
     <string name="library_calm_queue_button">Calm queue</string>
     <string name="library_calm_queue_snackbar">Started calm queue</string>
     <string name="focus_auto_calm_button">Auto-fill calm</string>
@@ -259,6 +261,7 @@
     <string name="online_add_to_queue_desc">Add to online queue</string>
     <string name="online_remove_from_queue_desc">Remove from online queue</string>
     <string name="online_added_queue_snackbar">Added to online queue</string>
+    <string name="online_more_actions_desc">More track options</string>
 
     <!-- My Stats (Offline) -->
     <string name="stats_open_desc">Open My Stats</string>

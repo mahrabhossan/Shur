@@ -328,8 +328,21 @@ fun ShurApp(
                         val libraryCatalog by viewModel.libraryCatalogState.collectAsStateWithLifecycle()
                         val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
                         val libraryTab by viewModel.libraryTab.collectAsStateWithLifecycle()
+                        val librarySort by viewModel.librarySort.collectAsStateWithLifecycle()
+                        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                        val savedTracks by viewModel.savedTracks.collectAsStateWithLifecycle()
+                        val onlineResults by remember(viewModel) {
+                            viewModel.onlineState.map { it.results }.distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(initialValue = viewModel.onlineState.value.results)
                         val audioFeatures by viewModel.audioFeatures.collectAsStateWithLifecycle()
                         val analysisProgress by viewModel.analysisProgress.collectAsStateWithLifecycle()
+
+                        val savedOnlineTracks = remember(savedTracks, onlineResults) {
+                            val combined = LinkedHashMap<String, com.example.core.model.Track>()
+                            savedTracks.forEach { if (com.example.online.YouTubeAudioSource.isYouTubeTrack(it.id)) combined[it.id] = it }
+                            onlineResults.forEach { if (com.example.online.YouTubeAudioSource.isYouTubeTrack(it.id)) combined.putIfAbsent(it.id, it) }
+                            combined.values.toList()
+                        }
 
                         Box(
                             modifier = Modifier
@@ -346,8 +359,27 @@ fun ShurApp(
                                 audioFeatures = audioFeatures,
                                 analysisProgress = analysisProgress,
                                 catalog = libraryCatalog,
+                                sortConfig = librarySort,
+                                playlists = playlists,
+                                savedOnlineTracks = savedOnlineTracks,
                                 onSearchQueryChange = viewModel::updateSearchQuery,
                                 onTabSelected = viewModel::selectLibraryTab,
+                                onSelectSortOption = viewModel::setLibrarySortOption,
+                                onSelectSortDirection = viewModel::setLibrarySortDirection,
+                                onCreatePlaylist = viewModel::createPlaylist,
+                                onRenamePlaylist = viewModel::renamePlaylist,
+                                onDeletePlaylist = viewModel::deletePlaylist,
+                                onAddTrackToPlaylist = viewModel::addTrackToPlaylist,
+                                onRemoveTrackFromPlaylist = viewModel::removeTrackFromPlaylist,
+                                onMoveTrackInPlaylist = viewModel::moveTrackInPlaylist,
+                                onPlayPlaylist = { playlist, startIndex, shuffle ->
+                                    viewModel.playPlaylist(
+                                        playlist = playlist,
+                                        startIndex = startIndex,
+                                        shuffle = shuffle,
+                                        onReady = openNowPlaying
+                                    )
+                                },
                                 onTrackClick = { track, queueContext ->
                                     if (track.id == playbackState.currentTrackId) {
                                         openNowPlaying()
@@ -379,6 +411,8 @@ fun ShurApp(
 
                     composable(ShurDestination.ONLINE.route) {
                         val onlineState by viewModel.onlineState.collectAsStateWithLifecycle()
+                        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                        val favoriteTrackIds by viewModel.favoriteTrackIds.collectAsStateWithLifecycle()
                         val currentTrackId by remember(viewModel) {
                             viewModel.playbackState.map { it.currentTrackId }.distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = viewModel.playbackState.value.currentTrackId)
@@ -392,10 +426,16 @@ fun ShurApp(
                             OnlineScreen(
                                 state = onlineState,
                                 currentTrackId = currentTrackId,
+                                playlists = playlists,
+                                favoriteTrackIds = favoriteTrackIds,
                                 onQueryChange = viewModel::updateOnlineQuery,
                                 onSearch = viewModel::searchOnlineSongs,
+                                onSelectSuggestion = viewModel::selectOnlineSuggestion,
                                 onToggleWifiOnly = viewModel::toggleOnlineWifiOnly,
                                 onToggleAutoplay = viewModel::toggleOnlineAutoplay,
+                                onToggleFavorite = viewModel::toggleFavorite,
+                                onAddToPlaylist = viewModel::addTrackToPlaylist,
+                                onCreatePlaylist = viewModel::createPlaylist,
                                 onPlayTrack = { track ->
                                     if (track.id == currentTrackId) {
                                         openNowPlaying()
@@ -533,12 +573,18 @@ fun ShurApp(
                         val playbackProgress by viewModel.playbackProgress.collectAsStateWithLifecycle()
                         val focusTimerState by viewModel.focusTimerState.collectAsStateWithLifecycle()
                         val audioFeatures by viewModel.audioFeatures.collectAsStateWithLifecycle()
+                        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+                        val favoriteTrackIds by viewModel.favoriteTrackIds.collectAsStateWithLifecycle()
 
                         NowPlayingScreen(
                             playbackState = playbackState,
                             playbackProgress = playbackProgress,
                             focusTimerState = focusTimerState,
                             currentTrackFeatures = playbackState.currentTrackId?.let { audioFeatures[it] },
+                            isFavorite = playbackState.currentTrackId != null && playbackState.currentTrackId in favoriteTrackIds,
+                            playlists = playlists,
+                            onAddToPlaylist = viewModel::addTrackToPlaylist,
+                            onCreatePlaylist = viewModel::createPlaylist,
                             onCollapse = safePopBackStack,
                             onOpenFocus = {
                                 if (canNavigateNow()) {
@@ -562,7 +608,7 @@ fun ShurApp(
                             onStartSleepTimerMinutes = viewModel::startSleepTimerMinutes,
                             onStartSleepTimerEndOfSong = viewModel::startSleepTimerEndOfSong,
                             onCancelSleepTimer = viewModel::cancelSleepTimer,
-                            onToggleBookmark = viewModel::toggleCalmQueue,
+                            onToggleBookmark = viewModel::toggleFavoriteById,
                             onPlaySimilar = viewModel::playSimilar,
                             onPlayCalmQueue = { viewModel.playCalmQueue() },
                             onSelectQueueTrack = { id -> viewModel.playCalmQueue(startTrackId = id) },

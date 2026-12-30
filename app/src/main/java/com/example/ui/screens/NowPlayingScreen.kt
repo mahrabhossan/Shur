@@ -45,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
@@ -97,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.model.Track
 import com.example.core.state.FocusTimerState
 import com.example.core.state.PlaybackProgressState
 import com.example.core.state.PlaybackState
@@ -104,9 +106,11 @@ import com.example.core.state.RepeatMode
 import com.example.core.state.SleepTimerEngine
 import com.example.core.state.TimeFormatter
 import com.example.core.state.TrackAudioFeatures
+import com.example.core.state.UserPlaylist
 import com.example.ui.components.CalmQueueBottomSheet
 import com.example.ui.components.HeroAlbumArtwork
 import com.example.ui.components.PlaybackSpeedBottomSheet
+import com.example.ui.components.PlaylistPickerBottomSheet
 import com.example.ui.components.SleepTimerBottomSheet
 import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
@@ -138,7 +142,11 @@ fun NowPlayingScreen(
     playbackProgress: PlaybackProgressState = PlaybackProgressState(
         positionSeconds = playbackState.positionSeconds,
         durationSeconds = playbackState.durationSeconds
-    )
+    ),
+    isFavorite: Boolean = false,
+    playlists: List<UserPlaylist> = emptyList(),
+    onAddToPlaylist: (String, Track) -> Unit = { _, _ -> },
+    onCreatePlaylist: (String, ((String) -> Unit)?) -> Unit = { _, _ -> }
 ) {
     BackHandler(onBack = onCollapse)
 
@@ -149,6 +157,7 @@ fun NowPlayingScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
 
     val safeCollapse = rememberThrottledAction(cooldownMs = 350L, onAction = onCollapse)
     val safeOpenFocus = rememberThrottledAction(cooldownMs = 350L, onAction = onOpenFocus)
@@ -259,7 +268,7 @@ fun NowPlayingScreen(
         return
     }
 
-    val isBookmarked = playbackState.isInCalmQueue(track.id)
+    val isBookmarked = isFavorite
     val playInteraction = remember { MutableInteractionSource() }
     val isPlayPressed by playInteraction.collectIsPressedAsState()
     val playScale by animateFloatAsState(
@@ -393,23 +402,45 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(CircleShape)
-                            .background(
-                                if (isBookmarked) colors.accentContainer else colors.surfaceContainer
-                            )
-                            .clickable { safeToggleBookmark(track.id) }
-                            .testTag("now_playing_bookmark_button"),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = stringResource(R.string.now_playing_bookmark_desc),
-                            tint = if (isBookmarked) colors.accent else colors.onSurface,
-                            modifier = Modifier.size(23.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainer)
+                                .clickable { showPlaylistPicker = true }
+                                .testTag("now_playing_add_to_playlist_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = stringResource(R.string.now_playing_add_to_playlist_desc),
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isBookmarked) colors.accentContainer else colors.surfaceContainer
+                                )
+                                .clickable { safeToggleBookmark(track.id) }
+                                .testTag("now_playing_bookmark_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = stringResource(R.string.now_playing_bookmark_desc),
+                                tint = if (isBookmarked) colors.accent else colors.onSurface,
+                                modifier = Modifier.size(23.dp)
+                            )
+                        }
                     }
                 }
 
@@ -764,17 +795,6 @@ fun NowPlayingScreen(
                             }
                         }
                     }
-
-                    if (currentTrackFeatures != null) {
-                        Text(
-                            text = currentTrackFeatures.summary(),
-                            style = type.monoMedium,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("now_playing_audio_features_badge")
-                        )
-                    }
                 }
             }
         }
@@ -807,6 +827,16 @@ fun NowPlayingScreen(
             onStartEndOfSong = onStartSleepTimerEndOfSong,
             onCancel = onCancelSleepTimer,
             onDismiss = { showSleepSheet = false }
+        )
+    }
+
+    if (showPlaylistPicker) {
+        PlaylistPickerBottomSheet(
+            track = track,
+            playlists = playlists,
+            onAddToPlaylist = onAddToPlaylist,
+            onCreatePlaylist = onCreatePlaylist,
+            onDismiss = { showPlaylistPicker = false }
         )
     }
 }

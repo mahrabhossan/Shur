@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.state.BreakAudioMode
 import com.example.core.state.FocusTimerEngine
 import com.example.core.state.FocusTimerState
+import com.example.core.state.LibrarySortConfig
+import com.example.core.state.LibrarySortOption
 import com.example.core.state.SleepTimerEngine
 import com.example.core.state.TimerPreset
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +38,8 @@ data class SavedFocusPreferences(
     val dailyFocusSeconds: Map<String, Int> = emptyMap(),
     val onlineWifiOnly: Boolean = false,
     val onlineAutoplay: Boolean = true,
-    val playbackSpeed: Float = SleepTimerEngine.DEFAULT_SPEED
+    val playbackSpeed: Float = SleepTimerEngine.DEFAULT_SPEED,
+    val librarySort: LibrarySortConfig = LibrarySortConfig()
 )
 
 class FocusPreferencesRepository(private val context: Context) {
@@ -51,6 +54,8 @@ class FocusPreferencesRepository(private val context: Context) {
         val ONLINE_WIFI_ONLY = booleanPreferencesKey("online_wifi_only")
         val ONLINE_AUTOPLAY = booleanPreferencesKey("online_autoplay")
         val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
+        val LIBRARY_SORT_OPTION = stringPreferencesKey("library_sort_option")
+        val LIBRARY_SORT_ASCENDING = booleanPreferencesKey("library_sort_ascending")
     }
 
     val preferences: Flow<SavedFocusPreferences> = context.shurFocusDataStore.data.map { prefs ->
@@ -72,7 +77,12 @@ class FocusPreferencesRepository(private val context: Context) {
             onlineAutoplay = prefs[Keys.ONLINE_AUTOPLAY] ?: true,
             playbackSpeed = SleepTimerEngine.clampSpeed(
                 prefs[Keys.PLAYBACK_SPEED] ?: SleepTimerEngine.DEFAULT_SPEED
-            )
+            ),
+            librarySort = run {
+                val option = LibrarySortOption.fromStorageKey(prefs[Keys.LIBRARY_SORT_OPTION])
+                val ascending = prefs[Keys.LIBRARY_SORT_ASCENDING] ?: option.defaultAscending
+                LibrarySortConfig(option = option, ascending = ascending)
+            }
         )
     }.flowOn(Dispatchers.Default)
 
@@ -113,6 +123,13 @@ class FocusPreferencesRepository(private val context: Context) {
     suspend fun savePlaybackSpeed(speed: Float) = withContext(Dispatchers.IO) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.PLAYBACK_SPEED] = SleepTimerEngine.clampSpeed(speed)
+        }
+    }
+
+    suspend fun saveLibrarySort(config: LibrarySortConfig) = withContext(Dispatchers.IO) {
+        context.shurFocusDataStore.edit { prefs ->
+            prefs[Keys.LIBRARY_SORT_OPTION] = config.option.name
+            prefs[Keys.LIBRARY_SORT_ASCENDING] = config.ascending
         }
     }
 

@@ -14,6 +14,8 @@ import com.example.core.state.FocusTimerEngine
 import com.example.core.state.FocusTimerEvent
 import com.example.core.state.FocusTimerState
 import com.example.core.state.LibraryFilter
+import com.example.core.state.LibrarySortConfig
+import com.example.core.state.LibrarySortOption
 import com.example.core.state.ListeningEvent
 import com.example.core.state.ListeningEventType
 import com.example.core.state.MiniPlayerState
@@ -21,6 +23,7 @@ import com.example.core.state.NoiseLevel
 import com.example.core.state.PlaybackProgressState
 import com.example.core.state.PlaybackState
 import com.example.core.state.PlayerEngine
+import com.example.core.state.PlaylistEngine
 import com.example.core.state.RecognitionTestEngine
 import com.example.core.state.RecognitionTrial
 import com.example.core.state.RepeatMode
@@ -33,6 +36,7 @@ import com.example.core.state.TimerPhase
 import com.example.core.state.TimerPreset
 import com.example.core.state.TrackAudioFeatures
 import com.example.data.SavedFocusPreferences
+import com.example.online.YouTubeAudioSource
 import com.example.ui.screens.OnlineUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -633,7 +637,7 @@ class ShurCoreTest {
         assertEquals(2, fullCatalog.folders.size)
 
         val ambientCatalog = LibraryFilter.buildCatalog(testTracks, "ambient")
-        assertEquals(listOf("1", "3"), ambientCatalog.tracks.map { it.id })
+        assertEquals(listOf("3", "1"), ambientCatalog.tracks.map { it.id })
         assertEquals(2, ambientCatalog.albums.size)
         assertEquals(listOf("Ambient"), ambientCatalog.folders.map { it.name })
 
@@ -647,5 +651,137 @@ class ShurCoreTest {
         assertTrue(mini.isPlaying)
         assertFalse(mini.isBuffering)
         assertEquals("1", mini.currentTrack?.id)
+    }
+
+    @Test
+    fun youtubeStreamExpiryHttpCodeAndSuggestionsStateWork() {
+        val nowMs = 1_700_000_000_000L
+        val validExpireSec = (nowMs / 1000L) + 300L
+        val soonExpireSec = (nowMs / 1000L) + 30L // inside 60s safety buffer
+        val pastExpireSec = (nowMs / 1000L) - 10L
+
+        val validUrl = "https://example.com/videoplayback?itag=140&expire=$validExpireSec&sig=abc"
+        val soonUrl = "https://example.com/videoplayback?itag=140&expire=$soonExpireSec&sig=abc"
+        val pastUrl = "https://example.com/videoplayback?itag=140&expire=$pastExpireSec&sig=abc"
+
+        assertFalse(YouTubeAudioSource.isStreamUrlExpired(validUrl, nowMs))
+        assertTrue(YouTubeAudioSource.isStreamUrlExpired(soonUrl, nowMs))
+        assertTrue(YouTubeAudioSource.isStreamUrlExpired(pastUrl, nowMs))
+
+        val computed = YouTubeAudioSource.computeExpiryMs(validUrl, nowMs)
+        assertEquals((validExpireSec * 1000L) - 60_000L, computed)
+
+        val http403 = YouTubeAudioSource.HttpStatusException(403, "Forbidden")
+        val wrapped = RuntimeException("Stream failed", http403)
+        assertEquals(403, YouTubeAudioSource.extractHttpStatusCode(wrapped))
+        assertEquals(403, YouTubeAudioSource.extractHttpStatusCode(IllegalStateException("HTTP 403 Forbidden")))
+
+        assertEquals(2, YouTubeAudioSource.MAX_STREAM_RETRIES)
+        assertEquals(2, YouTubeAudioSource.MIN_SUGGESTION_CHARS)
+        val online = OnlineUiState()
+        assertTrue(online.suggestions.isEmpty())
+        assertFalse(online.isLoadingSuggestions)
+    }
+
+    @Test
+    fun librarySortSupportsAllSixOptionsAscendingAndDescending() {
+        val sortable = listOf(
+            testTracks[0].copy(dateAddedSeconds = 300L), // Midnight Rain | Kiasmos | Blurred | 258s
+            testTracks[1].copy(dateAddedSeconds = 100L), // Quiet Concrete | Nils Frahm | All Melody | 312s
+            testTracks[2].copy(dateAddedSeconds = 200L)  // Dawn Horizon | Tycho | Awake | 204s
+        )
+        val playCounts = mapOf("1" to 2, "2" to 10, "3" to 5)
+
+        assertEquals(
+            listOf("3", "1", "2"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.TITLE, true)).map { it.id }
+        )
+        assertEquals(
+            listOf("2", "1", "3"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.TITLE, false)).map { it.id }
+        )
+
+        assertEquals(
+            listOf("1", "2", "3"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.ARTIST, true)).map { it.id }
+        )
+        assertEquals(
+            listOf("3", "2", "1"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.ARTIST, false)).map { it.id }
+        )
+
+        assertEquals(
+            listOf("2", "3", "1"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.ALBUM, true)).map { it.id }
+        )
+        assertEquals(
+            listOf("1", "3", "2"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.ALBUM, false)).map { it.id }
+        )
+
+        assertEquals(
+            listOf("2", "3", "1"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.DATE_ADDED, true)).map { it.id }
+        )
+        assertEquals(
+            listOf("1", "3", "2"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.DATE_ADDED, false)).map { it.id }
+        )
+
+        assertEquals(
+            listOf("3", "1", "2"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.DURATION, true)).map { it.id }
+        )
+        assertEquals(
+            listOf("2", "1", "3"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.DURATION, false)).map { it.id }
+        )
+
+        assertEquals(
+            listOf("1", "3", "2"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.MOST_PLAYED, true), playCounts).map { it.id }
+        )
+        assertEquals(
+            listOf("2", "3", "1"),
+            LibraryFilter.sortTracks(sortable, LibrarySortConfig(LibrarySortOption.MOST_PLAYED, false), playCounts).map { it.id }
+        )
+        assertEquals(LibrarySortOption.MOST_PLAYED, LibrarySortOption.fromStorageKey("MOST_PLAYED"))
+        assertEquals(LibrarySortOption.TITLE, LibrarySortOption.fromStorageKey("UNKNOWN"))
+    }
+
+    @Test
+    fun playlistEngineValidatesNamesReordersAndBuildsQueues() {
+        assertEquals("Study Mix", PlaylistEngine.normalizeName("  Study Mix  "))
+        assertTrue(PlaylistEngine.isValidName("Chill"))
+        assertFalse(PlaylistEngine.isValidName("   "))
+        assertFalse(PlaylistEngine.isValidName("a".repeat(PlaylistEngine.MAX_NAME_LENGTH + 1)))
+
+        val movedDown = PlaylistEngine.moveItem(listOf("a", "b", "c"), 0, 2)
+        assertEquals(listOf("b", "c", "a"), movedDown)
+        val movedUp = PlaylistEngine.moveItem(movedDown, 2, 0)
+        assertEquals(listOf("a", "b", "c"), movedUp)
+        val unchanged = PlaylistEngine.moveItem(listOf("a", "b"), 0, 5)
+        assertEquals(listOf("a", "b"), unchanged)
+
+        val ytTrack = Track(
+            id = "yt:abc12345678",
+            title = "Online Study",
+            artist = "YT Channel",
+            album = "YouTube",
+            year = 2026,
+            formatMinimal = "YouTube",
+            formatRetro = "YouTube",
+            durationSeconds = 180,
+            folder = "YouTube",
+            contentUri = "https://www.youtube.com/watch?v=abc12345678"
+        )
+        val mixed = listOf(testTracks[0], ytTrack, testTracks[1])
+
+        val fromSecond = PlaylistEngine.buildQueue(mixed, startIndex = 1, shuffle = false)
+        assertEquals(listOf(ytTrack.id, testTracks[1].id, testTracks[0].id), fromSecond.map { it.id })
+
+        val shuffled = PlaylistEngine.buildQueue(mixed, startIndex = 0, shuffle = true, seed = 99)
+        assertEquals(3, shuffled.size)
+        assertEquals(mixed.map { it.id }.toSet(), shuffled.map { it.id }.toSet())
     }
 }
