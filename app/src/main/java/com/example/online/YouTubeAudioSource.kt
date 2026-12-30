@@ -18,6 +18,7 @@ import org.schabi.newpipe.extractor.exceptions.ExtractionException
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.StreamExtractor
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
 import java.io.ByteArrayOutputStream
@@ -75,10 +76,17 @@ object YouTubeAudioSource {
     private var initialized = false
     private val initLock = Any()
     private val streamCache = ConcurrentHashMap<String, CachedStream>()
+    private val relatedCache = ConcurrentHashMap<String, List<Track>>()
 
     /** Returns true when a Track represents an online YouTube item rather than a local file. */
     fun isYouTubeTrack(trackId: String?): Boolean =
         trackId != null && trackId.startsWith(ID_PREFIX)
+
+    /** Builds a canonical YouTube watch URL from our internal "yt:<videoId>" track ID. */
+    fun watchUrlForId(trackId: String): String {
+        val rawId = trackId.removePrefix(ID_PREFIX)
+        return "https://www.youtube.com/watch?v=$rawId"
+    }
 
     /**
      * Step 1: Checks whether the app is allowed to use the network right now.
@@ -191,10 +199,8 @@ object YouTubeAudioSource {
             }
         }
 
-        val watchUrl = track.contentUri
-        if (!watchUrl.startsWith("http")) {
-            return@withContext Outcome.Failure("Invalid YouTube track link.")
-        }
+        val watchUrl = resolveWatchUrl(track)
+            ?: return@withContext Outcome.Failure("Invalid YouTube track link.")
 
         try {
             ensureInitialized()
@@ -205,6 +211,12 @@ object YouTubeAudioSource {
             // Pick the best audio-only stream (no video track downloaded or streamed).
             val bestAudio = pickBestAudioStream(extractor.audioStreams)
                 ?: return@withContext Outcome.Failure("No playable audio-only stream found for this song.")
+
+            // Also capture related items from the same page load so Autoplay / Play similar stay snappy.
+            val related = extractRelatedTracks(extractor, excludeId = track.id)
+            if (related.isNotEmpty()) {
+                relatedCache[track.id] = related
+            }
 
             val durationSec = extractor.length.toInt().coerceAtLeast(track.durationSeconds)
             val updatedTrack = track.copy(
@@ -232,6 +244,72 @@ object YouTubeAudioSource {
             Log.e(TAG, "Audio stream extraction failed for ${track.id}", e)
             Outcome.Failure(friendlyErrorMessage(e))
         }
+    }
+
+    /**
+     * Fetches related YouTube songs for Autoplay and "Play similar" using NewPipeExtractor's
+     * StreamExtractor related items, avoiding the seed song and invalid/live entries.
+     */
+    suspend fun getRelatedSongs(
+        context: Context,
+        track: Track,
+        wifiOnly: Boolean
+    ): Outcome<List<Track>> = withContext(Dispatchers.IO) {
+        when (val check = checkNetwork(context, wifiOnly)) {
+            is NetworkCheck.Blocked -> return@withContext Outcome.Failure(check.message)
+            NetworkCheck.Allowed -> Unit
+        }
+
+        val cached = relatedCache[track.id]
+        if (!cached.isNullOrEmpty()) {
+            return@withContext Outcome.Success(cached)
+        }
+
+        val watchUrl = resolveWatchUrl(track)
+            ?: return@withContext Outcome.Failure("Invalid YouTube track link.")
+
+        try {
+            ensureInitialized()
+            val extractor = ServiceList.YouTube.getStreamExtractor(watchUrl)
+            extractor.fetchPage()
+
+            val related = extractRelatedTracks(extractor, excludeId = track.id)
+            if (related.isEmpty()) {
+                return@withContext Outcome.Failure("No similar songs found for \"${track.title}\".")
+            }
+            relatedCache[track.id] = related
+            Outcome.Success(related)
+        } catch (e: Exception) {
+            Log.e(TAG, "Related tracks lookup failed for ${track.id}", e)
+            Outcome.Failure(friendlyErrorMessage(e))
+        }
+    }
+
+    private fun resolveWatchUrl(track: Track): String? {
+        if (track.contentUri.contains("youtube.com/watch") || track.contentUri.contains("youtu.be/")) {
+            return track.contentUri
+        }
+        return if (isYouTubeTrack(track.id)) watchUrlForId(track.id) else null
+    }
+
+    private fun extractRelatedTracks(extractor: StreamExtractor, excludeId: String): List<Track> {
+        val rawItems = try {
+            extractor.relatedItems?.items.orEmpty()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val seen = HashSet<String>()
+        seen.add(excludeId)
+        return rawItems
+            .filterIsInstance<StreamInfoItem>()
+            .filter { item ->
+                item.url.isNotBlank() &&
+                    item.streamType != StreamType.LIVE_STREAM &&
+                    item.streamType != StreamType.AUDIO_LIVE_STREAM &&
+                    item.duration > 0L
+            }
+            .map { it.toOnlineTrack() }
+            .filter { seen.add(it.id) }
     }
 
     /** Clears cached stream URLs if a stream expired or the user wants a fresh fetch. */

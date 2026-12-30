@@ -28,11 +28,16 @@ data class PlaybackState(
     val repeatMode: RepeatMode = RepeatMode.OFF,
     val calmQueueIds: List<String> = emptyList(),
     val queueIds: List<String> = emptyList(),
-    val onlineTracksById: Map<String, Track> = emptyMap()
+    val onlineTracksById: Map<String, Track> = emptyMap(),
+    val recoveredTracksById: Map<String, Track> = emptyMap(),
+    val playbackSpeed: Float = SleepTimerEngine.DEFAULT_SPEED,
+    val sleepTimer: SleepTimerState = SleepTimerState()
 ) {
     val currentTrack: Track?
         get() = currentTrackId?.let { id ->
-            library.firstOrNull { it.id == id } ?: onlineTracksById[id]
+            library.firstOrNull { it.id == id }
+                ?: onlineTracksById[id]
+                ?: recoveredTracksById[id]
         }
 
     val activeDurationSeconds: Int
@@ -40,7 +45,9 @@ data class PlaybackState(
 
     val calmQueueTracks: List<Track>
         get() = calmQueueIds.mapNotNull { id ->
-            library.firstOrNull { it.id == id } ?: onlineTracksById[id]
+            library.firstOrNull { it.id == id }
+                ?: onlineTracksById[id]
+                ?: recoveredTracksById[id]
         }
 
     val calmQueueTotalSeconds: Int

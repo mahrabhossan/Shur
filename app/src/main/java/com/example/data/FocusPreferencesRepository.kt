@@ -5,12 +5,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.core.state.BreakAudioMode
 import com.example.core.state.FocusTimerEngine
 import com.example.core.state.FocusTimerState
+import com.example.core.state.SleepTimerEngine
 import com.example.core.state.TimerPreset
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -29,7 +31,9 @@ data class SavedFocusPreferences(
     val breakAudioMode: BreakAudioMode = BreakAudioMode.PAUSE,
     val playlistKey: String = FocusTimerState.PLAYLIST_KEY_CALM_QUEUE,
     val dailyFocusSeconds: Map<String, Int> = emptyMap(),
-    val onlineWifiOnly: Boolean = false
+    val onlineWifiOnly: Boolean = false,
+    val onlineAutoplay: Boolean = true,
+    val playbackSpeed: Float = SleepTimerEngine.DEFAULT_SPEED
 )
 
 class FocusPreferencesRepository(private val context: Context) {
@@ -42,6 +46,8 @@ class FocusPreferencesRepository(private val context: Context) {
         val FOCUS_PLAYLIST_KEY = stringPreferencesKey("focus_playlist_key")
         val DAILY_FOCUS_HISTORY = stringPreferencesKey("daily_focus_history")
         val ONLINE_WIFI_ONLY = booleanPreferencesKey("online_wifi_only")
+        val ONLINE_AUTOPLAY = booleanPreferencesKey("online_autoplay")
+        val PLAYBACK_SPEED = floatPreferencesKey("playback_speed")
     }
 
     val preferences: Flow<SavedFocusPreferences> = context.shurFocusDataStore.data.map { prefs ->
@@ -59,7 +65,11 @@ class FocusPreferencesRepository(private val context: Context) {
             dailyFocusSeconds = FocusTimerEngine.decodeDailyHistory(
                 prefs[Keys.DAILY_FOCUS_HISTORY].orEmpty()
             ),
-            onlineWifiOnly = prefs[Keys.ONLINE_WIFI_ONLY] ?: false
+            onlineWifiOnly = prefs[Keys.ONLINE_WIFI_ONLY] ?: false,
+            onlineAutoplay = prefs[Keys.ONLINE_AUTOPLAY] ?: true,
+            playbackSpeed = SleepTimerEngine.clampSpeed(
+                prefs[Keys.PLAYBACK_SPEED] ?: SleepTimerEngine.DEFAULT_SPEED
+            )
         )
     }
 
@@ -88,6 +98,18 @@ class FocusPreferencesRepository(private val context: Context) {
     suspend fun saveOnlineWifiOnly(wifiOnly: Boolean) {
         context.shurFocusDataStore.edit { prefs ->
             prefs[Keys.ONLINE_WIFI_ONLY] = wifiOnly
+        }
+    }
+
+    suspend fun saveOnlineAutoplay(autoplay: Boolean) {
+        context.shurFocusDataStore.edit { prefs ->
+            prefs[Keys.ONLINE_AUTOPLAY] = autoplay
+        }
+    }
+
+    suspend fun savePlaybackSpeed(speed: Float) {
+        context.shurFocusDataStore.edit { prefs ->
+            prefs[Keys.PLAYBACK_SPEED] = SleepTimerEngine.clampSpeed(speed)
         }
     }
 

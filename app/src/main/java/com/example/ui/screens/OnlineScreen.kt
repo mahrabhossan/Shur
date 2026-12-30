@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.PlayArrow
@@ -63,6 +64,7 @@ import com.example.ui.theme.asShurHeadline
 data class OnlineUiState(
     val query: String = "",
     val wifiOnly: Boolean = false,
+    val autoplayEnabled: Boolean = true,
     val isSearching: Boolean = false,
     val hasSearched: Boolean = false,
     val loadingTrackId: String? = null,
@@ -78,6 +80,7 @@ fun OnlineScreen(
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
+    onToggleAutoplay: (Boolean) -> Unit,
     onPlayTrack: (Track) -> Unit,
     onToggleQueue: (Track) -> Unit,
     onPlayQueue: () -> Unit,
@@ -172,6 +175,68 @@ fun OnlineScreen(
                         checkedTrackColor = colors.accent
                     ),
                     modifier = Modifier.testTag("online_wifi_only_switch")
+                )
+            }
+        }
+
+        // Autoplay Switch Card (on by default)
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(colors.surfaceContainer)
+                    .then(
+                        if (spec.flags.outlinedControls) {
+                            Modifier.border(1.dp, colors.outlineVariant, cardShape)
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .clickable { onToggleAutoplay(!state.autoplayEnabled) }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (state.autoplayEnabled) colors.accentContainer else colors.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        contentDescription = null,
+                        tint = if (state.autoplayEnabled) colors.accent else colors.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.online_autoplay_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.online_autoplay_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+
+                Switch(
+                    checked = state.autoplayEnabled,
+                    onCheckedChange = onToggleAutoplay,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.onAccent,
+                        checkedTrackColor = colors.accent
+                    ),
+                    modifier = Modifier.testTag("online_autoplay_switch")
                 )
             }
         }

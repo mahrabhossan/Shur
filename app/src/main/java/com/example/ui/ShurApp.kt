@@ -100,7 +100,6 @@ fun ShurApp(
     val addedToQueueMsg = stringResource(R.string.identify_added_snackbar)
     val customThemeSavedMsg = stringResource(R.string.themes_custom_applied)
     val playbackErrorMsg = stringResource(R.string.playback_error_snackbar)
-    val similarQueueMsg = stringResource(R.string.now_playing_similar_snackbar)
     val calmQueueStartedMsg = stringResource(R.string.library_calm_queue_snackbar)
     val csvExportedMsg = stringResource(R.string.test_export_success)
     val csvExportFailedMsg = stringResource(R.string.test_export_failed)
@@ -147,6 +146,9 @@ fun ShurApp(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) {
+                viewModel.ensureMediaControllerConnected()
+            }
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.checkAndScanLibrary()
             }
@@ -156,8 +158,15 @@ fun ShurApp(
     }
 
     LaunchedEffect(viewModel) {
-        viewModel.playbackErrors.collect { errorMessage ->
-            snackbarHostState.showSnackbar(errorMessage ?: playbackErrorMsg)
+        launch {
+            viewModel.playbackErrors.collect { errorMessage ->
+                snackbarHostState.showSnackbar(errorMessage ?: playbackErrorMsg)
+            }
+        }
+        launch {
+            viewModel.playbackMessages.collect { message ->
+                snackbarHostState.showSnackbar(message)
+            }
         }
     }
 
@@ -231,9 +240,7 @@ fun ShurApp(
                                 .fillMaxWidth()
                                 .background(colors.surface)
                         ) {
-                            val showMini = (currentRoute == ShurDestination.LIBRARY.route ||
-                                currentRoute == ShurDestination.ONLINE.route) && currentTrack != null
-                            if (showMini && currentTrack != null) {
+                            if (currentTrack != null) {
                                 ShurMiniPlayer(
                                     track = currentTrack,
                                     isPlaying = playbackState.isPlaying,
@@ -247,10 +254,7 @@ fun ShurApp(
                                 onNavigate = navigateToTab
                             )
                         }
-                    } else if (!isFullScreenRoute &&
-                        (currentRoute == ShurDestination.LIBRARY.route || currentRoute == ShurDestination.ONLINE.route) &&
-                        currentTrack != null
-                    ) {
+                    } else if (!isFullScreenRoute && currentTrack != null) {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
                             contentAlignment = Alignment.Center
@@ -335,6 +339,7 @@ fun ShurApp(
                                 onQueryChange = viewModel::updateOnlineQuery,
                                 onSearch = viewModel::searchOnlineSongs,
                                 onToggleWifiOnly = viewModel::toggleOnlineWifiOnly,
+                                onToggleAutoplay = viewModel::toggleOnlineAutoplay,
                                 onPlayTrack = { track ->
                                     if (track.id == playbackState.currentTrackId) {
                                         openNowPlaying()
@@ -480,13 +485,12 @@ fun ShurApp(
                             onSeekToFraction = viewModel::seekToFraction,
                             onToggleShuffle = viewModel::toggleShuffle,
                             onCycleRepeat = viewModel::cycleRepeat,
+                            onSetPlaybackSpeed = viewModel::setPlaybackSpeed,
+                            onStartSleepTimerMinutes = viewModel::startSleepTimerMinutes,
+                            onStartSleepTimerEndOfSong = viewModel::startSleepTimerEndOfSong,
+                            onCancelSleepTimer = viewModel::cancelSleepTimer,
                             onToggleBookmark = viewModel::toggleCalmQueue,
-                            onPlaySimilar = { trackId ->
-                                viewModel.playSimilar(trackId)
-                                coroutineScope.launch {
-                                    snackbarHostState.showSnackbar(similarQueueMsg)
-                                }
-                            },
+                            onPlaySimilar = viewModel::playSimilar,
                             onPlayCalmQueue = { viewModel.playCalmQueue() },
                             onSelectQueueTrack = { id -> viewModel.playCalmQueue(startTrackId = id) },
                             onRemoveQueueTrack = viewModel::removeFromCalmQueue

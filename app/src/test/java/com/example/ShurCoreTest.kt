@@ -22,11 +22,16 @@ import com.example.core.state.PlayerEngine
 import com.example.core.state.RecognitionTestEngine
 import com.example.core.state.RecognitionTrial
 import com.example.core.state.RepeatMode
+import com.example.core.state.SleepTimerEngine
+import com.example.core.state.SleepTimerMode
+import com.example.core.state.SleepTimerState
 import com.example.core.state.StatsEngine
 import com.example.core.state.TimeFormatter
 import com.example.core.state.TimerPhase
 import com.example.core.state.TimerPreset
 import com.example.core.state.TrackAudioFeatures
+import com.example.data.SavedFocusPreferences
+import com.example.ui.screens.OnlineUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -552,5 +557,69 @@ class ShurCoreTest {
         assertTrue(csv.contains("FOCUS_NO_SKIP,"))
         assertTrue(csv.contains("WEEKLY_FOCUS,"))
         assertTrue(csv.contains("FOCUS_SESSION,"))
+    }
+
+    @Test
+    fun playbackStateRebuildsCurrentTrackFromRecoveredTracksAndOnlineAutoplayDefaultsOn() {
+        val onlineTrack = Track(
+            id = "yt:dQw4w9WgXcQ",
+            title = "Recovered Stream",
+            artist = "YouTube Artist",
+            album = "YouTube",
+            year = 2026,
+            formatMinimal = "YouTube",
+            formatRetro = "YouTube",
+            durationSeconds = 215,
+            folder = "YouTube",
+            contentUri = "https://example.com/audio.webm"
+        )
+        val restored = PlaybackState(
+            library = emptyList(),
+            currentTrackId = onlineTrack.id,
+            isPlaying = true,
+            recoveredTracksById = mapOf(onlineTrack.id to onlineTrack),
+            calmQueueIds = listOf(onlineTrack.id)
+        )
+        assertEquals(onlineTrack, restored.currentTrack)
+        assertEquals(listOf(onlineTrack), restored.calmQueueTracks)
+
+        assertTrue(OnlineUiState().autoplayEnabled)
+        assertTrue(SavedFocusPreferences().onlineAutoplay)
+    }
+
+    @Test
+    fun playbackSpeedAndSleepTimerFadeAndTimeLeftWork() {
+        assertEquals(0.5f, SleepTimerEngine.clampSpeed(0.1f), 0.001f)
+        assertEquals(2.0f, SleepTimerEngine.clampSpeed(3.4f), 0.001f)
+        assertEquals(1.15f, SleepTimerEngine.clampSpeed(1.154f), 0.001f)
+        assertEquals("1.0x", SleepTimerEngine.formatSpeed(1.0f))
+        assertEquals("1.25x", SleepTimerEngine.formatSpeed(1.25f))
+        assertEquals("0.5x", SleepTimerEngine.formatSpeed(0.5f))
+        assertEquals("2.0x", SleepTimerEngine.formatSpeed(2.0f))
+
+        // Duration fade: stays at 1.0 until within fade window, smoothly tapers to 0.0
+        assertEquals(1.0f, SleepTimerEngine.computeFadeVolume(20_000L, 900_000L), 0.001f)
+        val halfFade = SleepTimerEngine.computeFadeVolume(5_000L, 900_000L, maxFadeMs = 10_000L)
+        assertEquals(0.25f, halfFade, 0.001f)
+        assertEquals(0.0f, SleepTimerEngine.computeFadeVolume(0L, 900_000L), 0.001f)
+
+        // End-of-song remaining ms accounts for 2.0x playback speed
+        val remainingAt2x = SleepTimerEngine.computeEndOfSongRemainingMs(
+            positionMs = 60_000L,
+            durationMs = 120_000L,
+            speed = 2.0f
+        )
+        assertEquals(30_000L, remainingAt2x)
+
+        // Formatting covers hours, minutes/seconds, and unknown end-of-song duration
+        val longSleep = SleepTimerState(
+            mode = SleepTimerMode.DURATION,
+            totalSeconds = 3905,
+            remainingSeconds = 3905
+        )
+        assertEquals("1:05:05", longSleep.formatRemaining())
+
+        val endOfSongUnknown = SleepTimerState(mode = SleepTimerMode.END_OF_SONG, remainingSeconds = 0)
+        assertEquals("End of song", endOfSongUnknown.formatRemaining())
     }
 }

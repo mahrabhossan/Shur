@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,7 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
@@ -52,6 +51,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
@@ -59,7 +59,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -76,7 +75,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -88,17 +86,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import com.example.R
 import com.example.core.state.FocusTimerState
 import com.example.core.state.PlaybackState
 import com.example.core.state.RepeatMode
+import com.example.core.state.SleepTimerEngine
 import com.example.core.state.TimeFormatter
 import com.example.core.state.TrackAudioFeatures
 import com.example.ui.components.CalmQueueBottomSheet
 import com.example.ui.components.HeroAlbumArtwork
+import com.example.ui.components.PlaybackSpeedBottomSheet
+import com.example.ui.components.SleepTimerBottomSheet
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
 
@@ -115,6 +113,10 @@ fun NowPlayingScreen(
     onSeekToFraction: (Float) -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    onSetPlaybackSpeed: (Float) -> Unit,
+    onStartSleepTimerMinutes: (Int) -> Unit,
+    onStartSleepTimerEndOfSong: () -> Unit,
+    onCancelSleepTimer: () -> Unit,
     onToggleBookmark: (String) -> Unit,
     onPlaySimilar: (String) -> Unit,
     onPlayCalmQueue: () -> Unit,
@@ -123,13 +125,14 @@ fun NowPlayingScreen(
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onCollapse)
-    ImmersiveNavigationBarEffect()
 
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
     val type = ShurDesign.type
     val track = playbackState.currentTrack
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
+    var showSleepSheet by remember { mutableStateOf(false) }
 
     val topSafeInsets = WindowInsets.statusBars.union(
         WindowInsets.displayCutout.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
@@ -592,14 +595,144 @@ fun NowPlayingScreen(
                         }
                     }
 
-                    Text(
-                        text = currentTrackFeatures?.summary() ?: stringResource(R.string.now_playing_badge_minimal),
-                        style = type.monoMedium,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("now_playing_audio_features_badge")
-                    )
+                    // Playback speed + Sleep timer controls
+                    val isCustomSpeed = kotlin.math.abs(
+                        playbackState.playbackSpeed - SleepTimerEngine.DEFAULT_SPEED
+                    ) > 0.015f
+                    val sleepTimer = playbackState.sleepTimer
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isCustomSpeed) colors.accentContainer else colors.surfaceContainer
+                                )
+                                .then(
+                                    if (spec.flags.outlinedControls) {
+                                        Modifier.border(
+                                            1.dp,
+                                            if (isCustomSpeed) colors.accent else colors.outlineVariant,
+                                            CircleShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { showSpeedSheet = true }
+                                .padding(horizontal = 14.dp)
+                                .testTag("now_playing_speed_button"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Speed,
+                                contentDescription = stringResource(R.string.now_playing_speed_desc),
+                                tint = if (isCustomSpeed) colors.accent else colors.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = SleepTimerEngine.formatSpeed(playbackState.playbackSpeed),
+                                style = type.monoMedium.copy(fontWeight = FontWeight.Bold),
+                                color = if (isCustomSpeed) colors.accentText else colors.onSurface,
+                                maxLines = 1
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (sleepTimer.isActive) colors.accentContainer else colors.surfaceContainer
+                                )
+                                .then(
+                                    if (spec.flags.outlinedControls) {
+                                        Modifier.border(
+                                            1.dp,
+                                            if (sleepTimer.isActive) colors.accent else colors.outlineVariant,
+                                            CircleShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable { showSleepSheet = true }
+                                .padding(horizontal = 14.dp)
+                                .testTag("now_playing_sleep_button"),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Bedtime,
+                                contentDescription = stringResource(R.string.now_playing_sleep_desc),
+                                tint = if (sleepTimer.isActive) colors.accent else colors.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            val remainingText = sleepTimer.formatRemaining(
+                                zeroPadMinutes = spec.flags.zeroPaddedTime
+                            )
+                            Text(
+                                text = when {
+                                    !sleepTimer.isActive -> stringResource(R.string.now_playing_sleep_idle)
+                                    sleepTimer.isFading -> stringResource(
+                                        R.string.now_playing_sleep_fading,
+                                        remainingText
+                                    )
+                                    else -> stringResource(
+                                        R.string.now_playing_sleep_active,
+                                        remainingText
+                                    )
+                                },
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                color = if (sleepTimer.isActive) colors.accentText else colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        if (sleepTimer.isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentContainer)
+                                    .then(
+                                        if (spec.flags.outlinedControls) {
+                                            Modifier.border(1.dp, colors.accent, CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                                    .clickable(onClick = onCancelSleepTimer)
+                                    .testTag("now_playing_sleep_cancel_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = stringResource(R.string.now_playing_sleep_cancel_desc),
+                                    tint = colors.accentText,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    if (currentTrackFeatures != null) {
+                        Text(
+                            text = currentTrackFeatures.summary(),
+                            style = type.monoMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("now_playing_audio_features_badge")
+                        )
+                    }
                 }
             }
         }
@@ -614,6 +747,24 @@ fun NowPlayingScreen(
             onSelectTrack = onSelectQueueTrack,
             onRemoveTrack = onRemoveQueueTrack,
             onDismiss = { showQueueSheet = false }
+        )
+    }
+
+    if (showSpeedSheet) {
+        PlaybackSpeedBottomSheet(
+            currentSpeed = playbackState.playbackSpeed,
+            onSelectSpeed = onSetPlaybackSpeed,
+            onDismiss = { showSpeedSheet = false }
+        )
+    }
+
+    if (showSleepSheet) {
+        SleepTimerBottomSheet(
+            sleepTimer = playbackState.sleepTimer,
+            onStartMinutes = onStartSleepTimerMinutes,
+            onStartEndOfSong = onStartSleepTimerEndOfSong,
+            onCancel = onCancelSleepTimer,
+            onDismiss = { showSleepSheet = false }
         )
     }
 }
@@ -748,33 +899,4 @@ private fun SlimSeekBar(
             )
         }
     }
-}
-
-/**
- * Hides the system navigation bar while Now Playing is visible, revealing it
- * transiently when the user swipes from the edge. Restores previous state on exit.
- */
-@Composable
-private fun ImmersiveNavigationBarEffect() {
-    val view = LocalView.current
-    val isEditMode = view.isInEditMode
-    DisposableEffect(view, isEditMode) {
-        if (isEditMode) return@DisposableEffect onDispose {}
-        val window = view.context.findActivity()?.window ?: return@DisposableEffect onDispose {}
-        val controller = WindowCompat.getInsetsController(window, view)
-        val previousBehavior = controller.systemBarsBehavior
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.navigationBars())
-        onDispose {
-            controller.show(WindowInsetsCompat.Type.navigationBars())
-            controller.systemBarsBehavior = previousBehavior
-        }
-    }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

@@ -155,11 +155,7 @@ fun ShurMiniPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (spec.flags.monoSubtitles) {
-                            "${track.artist.uppercase()} · 33 RPM"
-                        } else {
-                            track.artist
-                        },
+                        text = track.artist,
                         style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
