@@ -18,6 +18,8 @@ import com.example.core.state.LibrarySortConfig
 import com.example.core.state.LibrarySortOption
 import com.example.core.state.ListeningEvent
 import com.example.core.state.ListeningEventType
+import com.example.core.state.LyricsCandidate
+import com.example.core.state.LyricsEngine
 import com.example.core.state.MiniPlayerState
 import com.example.core.state.NoiseLevel
 import com.example.core.state.PlaybackProgressState
@@ -783,5 +785,73 @@ class ShurCoreTest {
         val shuffled = PlaylistEngine.buildQueue(mixed, startIndex = 0, shuffle = true, seed = 99)
         assertEquals(3, shuffled.size)
         assertEquals(mixed.map { it.id }.toSet(), shuffled.map { it.id }.toSet())
+    }
+
+    @Test
+    fun lyricsEngineCleansYouTubeTitlesAndHandlesBangla() {
+        val cleaned1 = LyricsEngine.cleanYouTubeTitle(
+            rawTitle = "Arijit Singh - Tum Hi Ho | Lofi Remix | Official Video | T-Series",
+            rawArtist = "T-Series"
+        )
+        assertEquals("Tum Hi Ho", cleaned1.title)
+        assertEquals("Arijit Singh", cleaned1.artist)
+        assertFalse(cleaned1.searchQuery.contains("|"))
+        assertFalse(cleaned1.searchQuery.contains("Lofi", ignoreCase = true))
+        assertFalse(cleaned1.searchQuery.contains("Remix", ignoreCase = true))
+        assertFalse(cleaned1.searchQuery.contains("T-Series", ignoreCase = true))
+
+        val cleanedBangla = LyricsEngine.cleanYouTubeTitle(
+            rawTitle = "মায়া | Maya (Slowed + Reverb) | Lofi Remix | Bangla Music Studio",
+            rawArtist = "Bangla Music Studio"
+        )
+        assertTrue(LyricsEngine.containsBangla(cleanedBangla.title))
+        assertFalse(cleanedBangla.searchQuery.contains("|"))
+        assertFalse(cleanedBangla.searchQuery.contains("Remix", ignoreCase = true))
+        assertFalse(cleanedBangla.searchQuery.contains("Bangla Music Studio", ignoreCase = true))
+
+        val topicCleaned = LyricsEngine.cleanYouTubeTitle(
+            rawTitle = "Blinding Lights (Official Audio)",
+            rawArtist = "The Weeknd - Topic"
+        )
+        assertEquals("Blinding Lights", topicCleaned.title)
+        assertEquals("The Weeknd", topicCleaned.artist)
+    }
+
+    @Test
+    fun lyricsEngineParsesLrcWithBanglaOffsetsAndPicksBestCandidate() {
+        val lrc = """
+            [ti:Test Song]
+            [ar:Test Artist]
+            [offset:+500]
+            [00:10.00]First line
+            [00:15.25][01:02.500]তোমায় হৃদ মাঝারে রাখিবো
+            [00:20.5]Closing line
+        """.trimIndent()
+
+        assertEquals(500L, LyricsEngine.parseLrcOffsetMs(lrc))
+        val lines = LyricsEngine.parseLrc(lrc)
+        assertEquals(4, lines.size)
+        assertEquals(10_000L, lines[0].timestampMs)
+        assertEquals("First line", lines[0].text)
+        assertEquals(15_250L, lines[1].timestampMs)
+        assertTrue(LyricsEngine.containsBangla(lines[1].text))
+        assertEquals(20_500L, lines[2].timestampMs)
+        assertEquals(62_500L, lines[3].timestampMs)
+
+        // Before first line
+        assertEquals(-1, LyricsEngine.findActiveLineIndex(lines, positionMs = 9_000L, offsetMs = 0L))
+        // +0.5s shifts lyrics earlier -> 9.6s activates line at 10.0s
+        assertEquals(0, LyricsEngine.findActiveLineIndex(lines, positionMs = 9_600L, offsetMs = 500L))
+        // -0.5s delays lyrics -> 10.2s still before line at 10.0s
+        assertEquals(-1, LyricsEngine.findActiveLineIndex(lines, positionMs = 10_200L, offsetMs = -500L))
+
+        assertEquals("0.0s", LyricsEngine.formatOffset(0L))
+        assertEquals("+0.5s", LyricsEngine.formatOffset(500L))
+        assertEquals("-1.0s", LyricsEngine.formatOffset(-1000L))
+
+        val plainOnly = LyricsCandidate(1L, "Song", "Artist", "Album", 200, false, null, "Plain text")
+        val syncedMatch = LyricsCandidate(2L, "Song", "Artist", "Album", 202, false, "[00:01.00]Hi", "Plain text")
+        val syncedFarDur = LyricsCandidate(3L, "Song", "Artist", "Album", 260, false, "[00:01.00]Hi", null)
+        assertEquals(2L, LyricsEngine.pickBestCandidate(listOf(plainOnly, syncedFarDur, syncedMatch), 200)?.lrclibId)
     }
 }

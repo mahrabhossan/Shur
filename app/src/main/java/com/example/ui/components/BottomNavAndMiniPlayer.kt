@@ -108,6 +108,7 @@ enum class ShurDestination(
 }
 
 const val ROUTE_NOW_PLAYING = "now_playing"
+const val ROUTE_LYRICS = "lyrics"
 const val ROUTE_RECOGNITION_TEST = "recognition_test"
 const val ROUTE_MY_STATS = "my_stats"
 

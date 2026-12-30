@@ -58,6 +58,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
+import com.example.ui.components.ROUTE_LYRICS
 import com.example.ui.components.ROUTE_MY_STATS
 import com.example.ui.components.ROUTE_NOW_PLAYING
 import com.example.ui.components.ROUTE_RECOGNITION_TEST
@@ -68,6 +69,7 @@ import com.example.ui.components.ShurNavigationRail
 import com.example.ui.screens.FocusScreen
 import com.example.ui.screens.IdentifyScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.LyricsScreen
 import com.example.ui.screens.MyStatsScreen
 import com.example.ui.screens.NowPlayingScreen
 import com.example.ui.screens.OnlineScreen
@@ -228,6 +230,14 @@ fun ShurApp(
         }
     }
 
+    val openLyrics: () -> Unit = {
+        if (currentRoute != ROUTE_LYRICS && canNavigateNow()) {
+            navController.navigate(ROUTE_LYRICS) {
+                launchSingleTop = true
+            }
+        }
+    }
+
     val safePopBackStack: () -> Unit = {
         if (canNavigateNow()) {
             navController.popBackStack()
@@ -236,6 +246,7 @@ fun ShurApp(
 
     val colors = ShurDesign.colors
     val isFullScreenRoute = currentRoute == ROUTE_NOW_PLAYING ||
+        currentRoute == ROUTE_LYRICS ||
         currentRoute == ROUTE_RECOGNITION_TEST ||
         currentRoute == ROUTE_MY_STATS
 
@@ -612,7 +623,50 @@ fun ShurApp(
                             onPlaySimilar = viewModel::playSimilar,
                             onPlayCalmQueue = { viewModel.playCalmQueue() },
                             onSelectQueueTrack = { id -> viewModel.playCalmQueue(startTrackId = id) },
-                            onRemoveQueueTrack = viewModel::removeFromCalmQueue
+                            onRemoveQueueTrack = viewModel::removeFromCalmQueue,
+                            onOpenLyrics = openLyrics
+                        )
+                    }
+
+                    composable(
+                        route = ROUTE_LYRICS,
+                        enterTransition = {
+                            slideIntoContainer(
+                                towards = AnimatedContentTransitionScope.SlideDirection.Up,
+                                animationSpec = tween(240)
+                            ) + fadeIn(animationSpec = tween(180))
+                        },
+                        exitTransition = {
+                            slideOutOfContainer(
+                                towards = AnimatedContentTransitionScope.SlideDirection.Down,
+                                animationSpec = tween(200)
+                            ) + fadeOut(animationSpec = tween(150))
+                        }
+                    ) {
+                        val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+                        val playbackProgress by viewModel.playbackProgress.collectAsStateWithLifecycle()
+                        val lyricsState by viewModel.lyricsState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(playbackState.currentTrackId) {
+                            viewModel.loadLyricsForCurrentTrack(forceRefresh = false)
+                        }
+
+                        LyricsScreen(
+                            playbackState = playbackState,
+                            playbackProgress = playbackProgress,
+                            lyricsState = lyricsState,
+                            currentPositionMsProvider = viewModel::currentPlaybackPositionMs,
+                            onCollapse = safePopBackStack,
+                            onTogglePlayPause = viewModel::togglePlayPause,
+                            onPrevious = viewModel::previousTrack,
+                            onNext = viewModel::nextTrack,
+                            onSeekToMs = viewModel::seekToMs,
+                            onRetry = { viewModel.loadLyricsForCurrentTrack(forceRefresh = true) },
+                            onManualQueryChange = viewModel::updateManualLyricsQuery,
+                            onManualSearch = viewModel::searchLyricsManually,
+                            onSelectCandidate = viewModel::selectLyricsCandidate,
+                            onAdjustOffset = viewModel::adjustLyricsOffset,
+                            onResetOffset = viewModel::resetLyricsOffset
                         )
                     }
 

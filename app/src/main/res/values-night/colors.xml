@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- SplashScreen palette (dark / Bold Poster) -->
+    <color name="splash_bg">#FF111111</color>
+    <color name="splash_accent">#FFE62828</color>
+    <color name="splash_disc">#FF1E1D1C</color>
+    <color name="splash_groove">#FF33312F</color>
+    <color name="splash_label_ring">#FFF5F3EE</color>
+    <color name="splash_sheen">#FF504C49</color>
+</resources>

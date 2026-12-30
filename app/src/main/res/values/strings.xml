@@ -302,4 +302,30 @@
     <string name="stats_focus_noskip_badge">0 skips</string>
     <string name="stats_focus_noskip_meta">%1$d focus plays · %2$s listened</string>
     <string name="stats_focus_noskip_empty">Start a Focus session with music playing. Tracks you finish without skipping will appear here.</string>
+
+    <!-- Lyrics -->
+    <string name="now_playing_lyrics_desc">Open lyrics</string>
+    <string name="lyrics_back_desc">Close lyrics</string>
+    <string name="lyrics_search_desc">Search lyrics manually</string>
+    <string name="lyrics_loading">Finding lyrics…</string>
+    <string name="lyrics_not_found_title">Lyrics not found</string>
+    <string name="lyrics_not_found_body">No matching lyrics were found on LRCLIB for \"%1$s\". Try searching with a shorter title or artist name.</string>
+    <string name="lyrics_error_title">Could not load lyrics</string>
+    <string name="lyrics_error_body">Check your internet connection or try searching manually.</string>
+    <string name="lyrics_search_manually">Search manually</string>
+    <string name="lyrics_retry">Retry</string>
+    <string name="lyrics_plain_badge">Plain lyrics</string>
+    <string name="lyrics_cached_badge">Saved offline</string>
+    <string name="lyrics_instrumental_title">Instrumental track</string>
+    <string name="lyrics_instrumental_body">This song has no vocals to display.</string>
+    <string name="lyrics_offset_minus">-0.5s</string>
+    <string name="lyrics_offset_plus">+0.5s</string>
+    <string name="lyrics_offset_reset_desc">Reset lyrics timing offset</string>
+    <string name="lyrics_resync">Sync to song</string>
+    <string name="lyrics_picker_title">Search lyrics</string>
+    <string name="lyrics_picker_hint">Song title or artist</string>
+    <string name="lyrics_picker_empty">No lyrics matched your search. Try fewer words or remove extra tags.</string>
+    <string name="lyrics_badge_synced">Synced</string>
+    <string name="lyrics_badge_plain">Plain</string>
+    <string name="lyrics_badge_instrumental">Instrumental</string>
 </resources>

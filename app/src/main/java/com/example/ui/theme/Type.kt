@@ -47,6 +47,13 @@ val FragmentMonoFamily = FontFamily(
     Font(R.font.fragment_mono, FontWeight.SemiBold)
 )
 
+val NotoSansBengaliFamily = FontFamily(
+    Font(R.font.noto_sans_bengali, FontWeight.Normal),
+    Font(R.font.noto_sans_bengali, FontWeight.Medium),
+    Font(R.font.noto_sans_bengali, FontWeight.SemiBold),
+    Font(R.font.noto_sans_bengali, FontWeight.Bold)
+)
+
 fun ShurFontRole.toFontFamily(): FontFamily = when (this) {
     ShurFontRole.WIX_MADEFOR_DISPLAY -> WixMadeforDisplayFamily
     ShurFontRole.RADIO_CANADA_BIG -> RadioCanadaBigFamily

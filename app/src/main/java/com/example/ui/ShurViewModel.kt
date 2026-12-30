@@ -52,8 +52,13 @@ import com.example.core.state.LibraryLoadState
 import com.example.core.state.LibrarySortConfig
 import com.example.core.state.LibrarySortOption
 import com.example.core.state.LibraryTab
+import com.example.core.state.CachedLyrics
 import com.example.core.state.ListeningEvent
 import com.example.core.state.ListeningEventType
+import com.example.core.state.LyricsCandidate
+import com.example.core.state.LyricsEngine
+import com.example.core.state.LyricsLoadStatus
+import com.example.core.state.LyricsUiState
 import com.example.core.state.MiniPlayerState
 import com.example.core.state.MyStatsSummary
 import com.example.core.state.NoiseLevel
@@ -75,6 +80,7 @@ import com.example.core.state.UserPlaylist
 import com.example.data.AudioAnalysisRepository
 import com.example.data.FocusPreferencesRepository
 import com.example.data.LocalAudioAnalyzer
+import com.example.data.LrclibApiClient
 import com.example.data.MediaStoreAudioRepository
 import com.example.data.PlaylistRepository
 import com.example.data.ThemePreferencesRepository
@@ -234,6 +240,9 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _librarySort = MutableStateFlow(LibrarySortConfig())
     val librarySort: StateFlow<LibrarySortConfig> = _librarySort.asStateFlow()
+
+    private val _lyricsState = MutableStateFlow(LyricsUiState())
+    val lyricsState: StateFlow<LyricsUiState> = _lyricsState.asStateFlow()
 
     val playlists: StateFlow<List<UserPlaylist>> = playlistRepository.playlists
         .stateIn(
@@ -401,6 +410,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     private var onlineNextPreloadJob: Job? = null
     private var onlineAutoplayJob: Job? = null
     private var onlineAutoplayForId: String? = null
+    private var lyricsLoadJob: Job? = null
+    private var lyricsSearchJob: Job? = null
     private val onlineRetryCounts = HashMap<String, Int>()
     private var mixedPlaybackQueue: List<Track> = emptyList()
     private var mixedPlaybackIndex: Int = -1
@@ -1516,6 +1527,248 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
             durationSeconds = dur
         )
         _playbackState.value = PlayerEngine.seekToFraction(_playbackState.value, safeFraction)
+    }
+
+    fun currentPlaybackPositionMs(): Long {
+        val controller = mediaController
+        if (controller != null) {
+            return try {
+                controller.currentPosition.coerceAtLeast(0L)
+            } catch (_: Exception) {
+                _playbackProgress.value.positionSeconds * 1_000L
+            }
+        }
+        return _playbackProgress.value.positionSeconds * 1_000L
+    }
+
+    fun seekToMs(positionMs: Long) {
+        val durSec = _playbackProgress.value.durationSeconds
+            .takeIf { it > 0 }
+            ?: _playbackState.value.activeDurationSeconds
+        val maxMs = if (durSec > 0) durSec * 1_000L else Long.MAX_VALUE
+        val targetMs = positionMs.coerceIn(0L, maxMs)
+        val controller = mediaController
+        if (controller != null) {
+            try {
+                val controllerDur = controller.duration
+                val safeTarget = if (controllerDur > 0L) targetMs.coerceIn(0L, controllerDur) else targetMs
+                controller.seekTo(safeTarget)
+            } catch (e: Exception) {
+                Log.e("ShurViewModel", "Failed to seek track to ${targetMs}ms", e)
+            }
+        }
+        val targetSec = (targetMs / 1_000L).toInt()
+        _playbackProgress.value = PlaybackProgressState(
+            positionSeconds = targetSec,
+            durationSeconds = durSec
+        )
+        if (durSec > 0) {
+            _playbackState.value = PlayerEngine.seekToFraction(
+                _playbackState.value,
+                (targetMs.toFloat() / (durSec * 1_000f)).coerceIn(0f, 1f)
+            )
+        }
+    }
+
+    fun loadLyricsForCurrentTrack(forceRefresh: Boolean = false) {
+        val track = _playbackState.value.currentTrack
+        if (track == null) {
+            lyricsLoadJob?.cancel()
+            _lyricsState.value = LyricsUiState()
+            return
+        }
+        val current = _lyricsState.value
+        if (!forceRefresh && current.trackId == track.id &&
+            (current.status == LyricsLoadStatus.LOADED || current.status == LyricsLoadStatus.LOADING)
+        ) {
+            return
+        }
+
+        val cleaned = LyricsEngine.cleanYouTubeTitle(track.title, track.artist)
+        lyricsLoadJob?.cancel()
+        lyricsSearchJob?.cancel()
+
+        _lyricsState.value = LyricsUiState(
+            trackId = track.id,
+            status = LyricsLoadStatus.LOADING,
+            cleanedQuery = cleaned.searchQuery,
+            manualQuery = cleaned.searchQuery
+        )
+
+        lyricsLoadJob = viewModelScope.launch {
+            // 1. Check offline Room cache first so lyrics and timing offset load instantly without internet.
+            val cached = analysisRepository.getCachedLyrics(track.id)
+            if (cached != null && !forceRefresh) {
+                val synced = cached.syncedLyrics?.let { LyricsEngine.parseLrc(it) }.orEmpty()
+                if (synced.isNotEmpty() || !cached.plainLyrics.isNullOrBlank() || cached.isInstrumental) {
+                    _lyricsState.value = _lyricsState.value.copy(
+                        status = LyricsLoadStatus.LOADED,
+                        matchedTitle = cached.matchedTitle.ifBlank { track.title },
+                        matchedArtist = cached.matchedArtist.ifBlank { track.artist },
+                        albumName = cached.albumName,
+                        syncedLines = synced,
+                        plainLyrics = cached.plainLyrics,
+                        isInstrumental = cached.isInstrumental,
+                        isFromCache = true,
+                        offsetMs = cached.offsetMs,
+                        errorMessage = null
+                    )
+                    return@launch
+                }
+            }
+
+            // 2. Fetch from public LRCLIB API on IO dispatcher.
+            try {
+                val best = LrclibApiClient.findBestLyrics(
+                    cleaned = cleaned,
+                    albumName = track.album,
+                    durationSeconds = track.durationSeconds
+                )
+                if (_playbackState.value.currentTrackId != track.id) return@launch
+                if (best == null) {
+                    _lyricsState.value = _lyricsState.value.copy(
+                        status = LyricsLoadStatus.NOT_FOUND,
+                        errorMessage = null
+                    )
+                    return@launch
+                }
+
+                val preservedOffset = cached?.offsetMs ?: best.syncedLyrics
+                    ?.let { LyricsEngine.parseLrcOffsetMs(it) } ?: 0L
+                val toCache = CachedLyrics(
+                    trackId = track.id,
+                    lrclibId = best.lrclibId,
+                    matchedTitle = best.trackName,
+                    matchedArtist = best.artistName,
+                    albumName = best.albumName,
+                    syncedLyrics = best.syncedLyrics,
+                    plainLyrics = best.plainLyrics,
+                    isInstrumental = best.isInstrumental,
+                    offsetMs = preservedOffset,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+                analysisRepository.saveCachedLyrics(toCache)
+
+                val synced = best.syncedLyrics?.let { LyricsEngine.parseLrc(it) }.orEmpty()
+                _lyricsState.value = _lyricsState.value.copy(
+                    status = LyricsLoadStatus.LOADED,
+                    matchedTitle = best.trackName,
+                    matchedArtist = best.artistName,
+                    albumName = best.albumName,
+                    syncedLines = synced,
+                    plainLyrics = best.plainLyrics,
+                    isInstrumental = best.isInstrumental,
+                    isFromCache = false,
+                    offsetMs = preservedOffset,
+                    errorMessage = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ShurViewModel", "LRCLIB lyrics fetch failed for '${track.title}'", e)
+                if (_playbackState.value.currentTrackId != track.id) return@launch
+                _lyricsState.value = _lyricsState.value.copy(
+                    status = LyricsLoadStatus.ERROR,
+                    errorMessage = e.message
+                )
+            }
+        }
+    }
+
+    fun updateManualLyricsQuery(query: String) {
+        _lyricsState.value = _lyricsState.value.copy(manualQuery = query)
+    }
+
+    fun searchLyricsManually(query: String = _lyricsState.value.manualQuery) {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        lyricsSearchJob?.cancel()
+        _lyricsState.value = _lyricsState.value.copy(
+            manualQuery = trimmed,
+            isSearchingManual = true,
+            manualSearchError = null,
+            hasSearchedManually = true
+        )
+        lyricsSearchJob = viewModelScope.launch {
+            try {
+                val results = LrclibApiClient.search(trimmed)
+                val sorted = results.sortedWith(
+                    compareByDescending<LyricsCandidate> { it.hasSynced }
+                        .thenByDescending { it.hasPlain }
+                )
+                _lyricsState.value = _lyricsState.value.copy(
+                    isSearchingManual = false,
+                    searchResults = sorted,
+                    manualSearchError = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("ShurViewModel", "Manual LRCLIB search failed for '$trimmed'", e)
+                _lyricsState.value = _lyricsState.value.copy(
+                    isSearchingManual = false,
+                    manualSearchError = "Could not search LRCLIB. Check your connection and try again."
+                )
+            }
+        }
+    }
+
+    fun selectLyricsCandidate(candidate: LyricsCandidate) {
+        val track = _playbackState.value.currentTrack ?: return
+        val inlineOffset = candidate.syncedLyrics?.let { LyricsEngine.parseLrcOffsetMs(it) } ?: 0L
+        val synced = candidate.syncedLyrics?.let { LyricsEngine.parseLrc(it) }.orEmpty()
+
+        _lyricsState.value = _lyricsState.value.copy(
+            trackId = track.id,
+            status = LyricsLoadStatus.LOADED,
+            matchedTitle = candidate.trackName,
+            matchedArtist = candidate.artistName,
+            albumName = candidate.albumName,
+            syncedLines = synced,
+            plainLyrics = candidate.plainLyrics,
+            isInstrumental = candidate.isInstrumental,
+            isFromCache = false,
+            offsetMs = inlineOffset,
+            errorMessage = null
+        )
+
+        viewModelScope.launch {
+            analysisRepository.saveCachedLyrics(
+                CachedLyrics(
+                    trackId = track.id,
+                    lrclibId = candidate.lrclibId,
+                    matchedTitle = candidate.trackName,
+                    matchedArtist = candidate.artistName,
+                    albumName = candidate.albumName,
+                    syncedLyrics = candidate.syncedLyrics,
+                    plainLyrics = candidate.plainLyrics,
+                    isInstrumental = candidate.isInstrumental,
+                    offsetMs = inlineOffset,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun adjustLyricsOffset(deltaMs: Long) {
+        val current = _lyricsState.value
+        val trackId = current.trackId ?: return
+        val updated = LyricsEngine.clampOffsetMs(current.offsetMs + deltaMs)
+        if (updated == current.offsetMs) return
+        _lyricsState.value = current.copy(offsetMs = updated)
+        viewModelScope.launch {
+            analysisRepository.updateLyricsOffset(trackId, updated)
+        }
+    }
+
+    fun resetLyricsOffset() {
+        val current = _lyricsState.value
+        val trackId = current.trackId ?: return
+        if (current.offsetMs == 0L) return
+        _lyricsState.value = current.copy(offsetMs = 0L)
+        viewModelScope.launch {
+            analysisRepository.updateLyricsOffset(trackId, 0L)
+        }
     }
 
     fun shuffleAll() {
@@ -3320,6 +3573,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
         onlinePreloadJob?.cancel()
         onlineNextPreloadJob?.cancel()
         onlineAutoplayJob?.cancel()
+        lyricsLoadJob?.cancel()
+        lyricsSearchJob?.cancel()
         if (!_playbackState.value.sleepTimer.isActive && volumeFadeJob?.isActive == true) {
             mediaController?.volume = 1f
         }

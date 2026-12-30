@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -146,7 +147,8 @@ fun NowPlayingScreen(
     isFavorite: Boolean = false,
     playlists: List<UserPlaylist> = emptyList(),
     onAddToPlaylist: (String, Track) -> Unit = { _, _ -> },
-    onCreatePlaylist: (String, ((String) -> Unit)?) -> Unit = { _, _ -> }
+    onCreatePlaylist: (String, ((String) -> Unit)?) -> Unit = { _, _ -> },
+    onOpenLyrics: () -> Unit = {}
 ) {
     BackHandler(onBack = onCollapse)
 
@@ -161,6 +163,7 @@ fun NowPlayingScreen(
 
     val safeCollapse = rememberThrottledAction(cooldownMs = 350L, onAction = onCollapse)
     val safeOpenFocus = rememberThrottledAction(cooldownMs = 350L, onAction = onOpenFocus)
+    val safeOpenLyrics = rememberThrottledAction(cooldownMs = 300L, onAction = onOpenLyrics)
     val safePrevious = rememberThrottledAction(cooldownMs = 260L, onAction = onPrevious)
     val safeNext = rememberThrottledAction(cooldownMs = 260L, onAction = onNext)
     val safeToggleBookmark = rememberThrottledAction<String>(cooldownMs = 250L, onAction = onToggleBookmark)
@@ -348,12 +351,23 @@ fun NowPlayingScreen(
                             .padding(horizontal = 12.dp)
                     )
 
-                    OverlayIconButton(
-                        icon = Icons.AutoMirrored.Filled.QueueMusic,
-                        contentDescription = stringResource(R.string.now_playing_queue_desc),
-                        onClick = { showQueueSheet = true },
-                        testTag = "now_playing_queue_button"
-                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OverlayIconButton(
+                            icon = Icons.Filled.Lyrics,
+                            contentDescription = stringResource(R.string.now_playing_lyrics_desc),
+                            onClick = safeOpenLyrics,
+                            testTag = "now_playing_lyrics_button"
+                        )
+                        OverlayIconButton(
+                            icon = Icons.AutoMirrored.Filled.QueueMusic,
+                            contentDescription = stringResource(R.string.now_playing_queue_desc),
+                            onClick = { showQueueSheet = true },
+                            testTag = "now_playing_queue_button"
+                        )
+                    }
                 }
             }
 

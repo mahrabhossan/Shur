@@ -16,6 +16,7 @@ import androidx.room.Transaction
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.core.model.Track
+import com.example.core.state.CachedLyrics
 import com.example.core.state.FAVORITES_PLAYLIST_ID
 import com.example.core.state.FAVORITES_PLAYLIST_NAME
 import com.example.core.state.FingerprintHash
@@ -262,6 +263,37 @@ data class PlaylistTrackEntity(
     val addedAtMs: Long
 )
 
+/**
+ * Room table caching fetched or manually picked LRCLIB lyrics offline per track,
+ * along with the user's saved timing offset in milliseconds.
+ */
+@Entity(tableName = "lyrics_cache")
+data class LyricsCacheEntity(
+    @PrimaryKey val trackId: String,
+    val lrclibId: Long?,
+    val matchedTitle: String,
+    val matchedArtist: String,
+    val albumName: String,
+    val syncedLyrics: String?,
+    val plainLyrics: String?,
+    val isInstrumental: Boolean,
+    val offsetMs: Long,
+    val updatedAtMs: Long
+) {
+    fun toDomain(): CachedLyrics = CachedLyrics(
+        trackId = trackId,
+        lrclibId = lrclibId,
+        matchedTitle = matchedTitle,
+        matchedArtist = matchedArtist,
+        albumName = albumName,
+        syncedLyrics = syncedLyrics,
+        plainLyrics = plainLyrics,
+        isInstrumental = isInstrumental,
+        offsetMs = offsetMs,
+        updatedAtMs = updatedAtMs
+    )
+}
+
 @Dao
 interface AudioAnalysisDao {
     @Query("SELECT * FROM track_audio_features")
@@ -438,6 +470,21 @@ interface PlaylistDao {
     }
 }
 
+@Dao
+interface LyricsCacheDao {
+    @Query("SELECT * FROM lyrics_cache WHERE trackId = :trackId LIMIT 1")
+    suspend fun getByTrackId(trackId: String): LyricsCacheEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: LyricsCacheEntity)
+
+    @Query("UPDATE lyrics_cache SET offsetMs = :offsetMs, updatedAtMs = :updatedAtMs WHERE trackId = :trackId")
+    suspend fun updateOffset(trackId: String, offsetMs: Long, updatedAtMs: Long)
+
+    @Query("DELETE FROM lyrics_cache WHERE trackId = :trackId")
+    suspend fun deleteByTrackId(trackId: String)
+}
+
 @Database(
     entities = [
         AudioFeatureEntity::class,
@@ -447,9 +494,10 @@ interface PlaylistDao {
         FocusSessionEntity::class,
         SavedTrackEntity::class,
         PlaylistEntity::class,
-        PlaylistTrackEntity::class
+        PlaylistTrackEntity::class,
+        LyricsCacheEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class ShurAnalysisDatabase : RoomDatabase() {
@@ -459,6 +507,7 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
     abstract fun listeningEventDao(): ListeningEventDao
     abstract fun focusSessionDao(): FocusSessionDao
     abstract fun playlistDao(): PlaylistDao
+    abstract fun lyricsCacheDao(): LyricsCacheDao
 
     companion object {
         @Volatile
@@ -623,6 +672,29 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
             }
         }
 
+        // Adds offline lyrics cache table (synced/plain LRCLIB text + per-track offset) without erasing existing data.
+        private val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `lyrics_cache` (
+                        `trackId` TEXT NOT NULL,
+                        `lrclibId` INTEGER,
+                        `matchedTitle` TEXT NOT NULL,
+                        `matchedArtist` TEXT NOT NULL,
+                        `albumName` TEXT NOT NULL,
+                        `syncedLyrics` TEXT,
+                        `plainLyrics` TEXT,
+                        `isInstrumental` INTEGER NOT NULL,
+                        `offsetMs` INTEGER NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`trackId`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): ShurAnalysisDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -630,7 +702,13 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
                     ShurAnalysisDatabase::class.java,
                     "shur_audio_analysis.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(
+                        MIGRATION_1_2,
+                        MIGRATION_2_3,
+                        MIGRATION_3_4,
+                        MIGRATION_4_5,
+                        MIGRATION_5_6
+                    )
                     .build()
                     .also { instance = it }
             }
@@ -648,6 +726,7 @@ class AudioAnalysisRepository(context: Context) {
     private val trialDao = db.recognitionTrialDao()
     private val listeningEventDao = db.listeningEventDao()
     private val focusSessionDao = db.focusSessionDao()
+    private val lyricsCacheDao = db.lyricsCacheDao()
 
     val featuresMap: Flow<Map<String, TrackAudioFeatures>> = dao.observeAll()
         .map { rows -> rows.associate { it.trackId to it.toDomain() } }
@@ -786,5 +865,30 @@ class AudioAnalysisRepository(context: Context) {
     suspend fun clearListeningStats() = withContext(Dispatchers.IO) {
         listeningEventDao.deleteAll()
         focusSessionDao.deleteAll()
+    }
+
+    suspend fun getCachedLyrics(trackId: String): CachedLyrics? = withContext(Dispatchers.IO) {
+        lyricsCacheDao.getByTrackId(trackId)?.toDomain()
+    }
+
+    suspend fun saveCachedLyrics(lyrics: CachedLyrics) = withContext(Dispatchers.IO) {
+        lyricsCacheDao.upsert(
+            LyricsCacheEntity(
+                trackId = lyrics.trackId,
+                lrclibId = lyrics.lrclibId,
+                matchedTitle = lyrics.matchedTitle,
+                matchedArtist = lyrics.matchedArtist,
+                albumName = lyrics.albumName,
+                syncedLyrics = lyrics.syncedLyrics,
+                plainLyrics = lyrics.plainLyrics,
+                isInstrumental = lyrics.isInstrumental,
+                offsetMs = lyrics.offsetMs,
+                updatedAtMs = lyrics.updatedAtMs
+            )
+        )
+    }
+
+    suspend fun updateLyricsOffset(trackId: String, offsetMs: Long) = withContext(Dispatchers.IO) {
+        lyricsCacheDao.updateOffset(trackId, offsetMs, System.currentTimeMillis())
     }
 }
