@@ -44,6 +44,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -76,6 +77,7 @@ import com.example.ui.screens.OnlineScreen
 import com.example.ui.screens.RecognitionTestScreen
 import com.example.ui.screens.ThemesScreen
 import com.example.ui.theme.ShurDesign
+import com.example.ui.theme.shurScreenBackground
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -253,7 +255,7 @@ fun ShurApp(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .shurScreenBackground()
     ) {
         val useRail = maxWidth >= 600.dp && !isFullScreenRoute
 
@@ -268,7 +270,7 @@ fun ShurApp(
 
             Scaffold(
                 modifier = Modifier.weight(1f),
-                containerColor = colors.surface,
+                containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 bottomBar = {
@@ -276,7 +278,7 @@ fun ShurApp(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(colors.surface)
+                                .background(Color.Transparent)
                         ) {
                             AnimatedVisibility(
                                 visible = miniPlayer.currentTrack != null,

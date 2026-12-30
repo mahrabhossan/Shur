@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.model.Track
 import com.example.ui.theme.ShurDesign
+import com.example.ui.theme.forText
 
 enum class ShurDestination(
     val route: String,
@@ -138,7 +139,7 @@ fun ShurMiniPlayer(
             .clickable(onClick = safeOpenNowPlaying)
             .testTag("mini_player_card"),
         shape = shape,
-        color = colors.surfaceContainer
+        color = if (spec.flags.isDot) colors.surfaceContainerLow else colors.surfaceContainer
     ) {
         Row(
             modifier = Modifier
@@ -161,14 +162,15 @@ fun ShurMiniPlayer(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.forText(track.title),
                         color = colors.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = track.artist,
-                        style = if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodyMedium,
+                        style = (if (spec.flags.monoSubtitles) type.monoMedium else MaterialTheme.typography.bodyMedium)
+                            .forText(track.artist),
                         color = colors.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

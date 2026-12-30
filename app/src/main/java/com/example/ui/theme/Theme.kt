@@ -1,6 +1,7 @@
 package com.example.ui.theme
 
 import android.app.Activity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -13,6 +14,10 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -162,3 +167,53 @@ fun ShurTheme(
  */
 fun String.asShurHeadline(spec: ShurThemeSpec): String =
     if (spec.typography.uppercaseHeadlines) uppercase() else this
+
+/**
+ * Draws the active theme background — a flat surface for classic themes, or a crisp
+ * repeating dot-matrix grid tiled efficiently via BitmapShader when [dotMatrixBackground] is enabled.
+ */
+@Composable
+fun Modifier.shurScreenBackground(
+    spec: ShurThemeSpec = ShurDesign.spec,
+    colors: ShurColors = ShurDesign.colors
+): Modifier {
+    if (!spec.flags.dotMatrixBackground) {
+        return this.background(colors.surface)
+    }
+
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val spacingPx = remember(density) { with(density) { 12.dp.toPx() }.toInt().coerceAtLeast(8) }
+    val dotRadiusPx = remember(density) { with(density) { 0.95.dp.toPx() }.coerceAtLeast(1f) }
+    val dotArgb = remember(colors.onBackground, spec.flags.isDark) {
+        val alpha = if (spec.flags.isDark) 0.14f else 0.11f
+        colors.onBackground.copy(alpha = alpha).toArgb()
+    }
+    val tilePaint = remember(spacingPx, dotRadiusPx, dotArgb) {
+        val bitmap = android.graphics.Bitmap.createBitmap(
+            spacingPx,
+            spacingPx,
+            android.graphics.Bitmap.Config.ARGB_8888
+        )
+        val c = android.graphics.Canvas(bitmap)
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = dotArgb
+            style = android.graphics.Paint.Style.FILL
+        }
+        val half = spacingPx / 2f
+        c.drawCircle(half, half, dotRadiusPx, p)
+        android.graphics.Paint().apply {
+            shader = android.graphics.BitmapShader(
+                bitmap,
+                android.graphics.Shader.TileMode.REPEAT,
+                android.graphics.Shader.TileMode.REPEAT
+            )
+        }
+    }
+
+    return this
+        .background(colors.background)
+        .drawBehind {
+            drawContext.canvas.nativeCanvas.drawRect(0f, 0f, size.width, size.height, tilePaint)
+        }
+}
+

@@ -101,6 +101,7 @@ import com.example.ui.components.ThumbnailArtwork
 import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
+import com.example.ui.theme.forText
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -200,8 +201,7 @@ fun LibraryScreen(
 
     LazyColumn(
         modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface),
+            .fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp)
     ) {
         // Header
@@ -1291,16 +1291,17 @@ private fun TrackListRow(
                 asVinylLabel = spec.flags.vinylArtwork && isActive
             )
             Column(modifier = Modifier.weight(1f)) {
+                val trackSubtitle = track.subtitle(isRetro = spec.flags.isRetro)
                 Text(
                     text = track.title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.forText(track.title),
                     color = if (isActive) colors.accentText else colors.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = track.subtitle(isRetro = spec.flags.isRetro),
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = trackSubtitle,
+                    style = MaterialTheme.typography.bodyMedium.forText(trackSubtitle),
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

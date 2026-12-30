@@ -100,6 +100,27 @@ class ShurCoreTest {
     }
 
     @Test
+    fun dotLightAndDotDarkPresetsMatchSpec() {
+        assertEquals(ShurThemeId.DOT_LIGHT, ShurThemeId.fromStorageKey("dot_light"))
+        assertEquals(ShurThemeId.DOT_DARK, ShurThemeId.fromStorageKey("dot_dark"))
+
+        val light = ShurPresets.resolveEffectiveTheme(ShurThemeId.DOT_LIGHT, hourOfDay = 12, customTheme = null)
+        val dark = ShurPresets.resolveEffectiveTheme(ShurThemeId.DOT_DARK, hourOfDay = 22, customTheme = null)
+
+        assertFalse(light.flags.isDark)
+        assertTrue(light.flags.isDot)
+        assertTrue(light.flags.dotMatrixBackground)
+        assertEquals(ShurFontRole.DOTO, light.typography.displayFont)
+        assertEquals(ShurFontRole.RADIO_CANADA_BIG, light.typography.bodyFont)
+
+        assertTrue(dark.flags.isDark)
+        assertTrue(dark.flags.isDot)
+        assertTrue(dark.flags.dotMatrixBackground)
+        assertEquals(ShurFontRole.DOTO, dark.typography.displayFont)
+        assertEquals(ShurFontRole.RADIO_CANADA_BIG, dark.typography.bodyFont)
+    }
+
+    @Test
     fun customThemeParserBuildsDarkSlateAndRetroModes() {
         val slate = ShurPresets.parseCustomThemePrompt("Chalkboard slate with warm cream text")
         assertTrue(slate.flags.isDark)

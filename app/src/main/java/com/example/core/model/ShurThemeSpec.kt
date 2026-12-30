@@ -8,6 +8,8 @@ enum class ShurThemeId(val storageKey: String) {
     MINIMAL("minimal"),
     RETRO("retro"),
     POSTER("poster"),
+    DOT_LIGHT("dot_light"),
+    DOT_DARK("dot_dark"),
     AUTO("auto"),
     CUSTOM("custom");
 
@@ -71,7 +73,8 @@ enum class ShurFontRole {
     SOURCE_CODE_PRO,
     BARLOW_CONDENSED,
     COMMISSIONER,
-    FRAGMENT_MONO
+    FRAGMENT_MONO,
+    DOTO
 }
 
 data class ShurTypographySpec(
@@ -100,6 +103,8 @@ data class ShurStyleFlags(
     val isDark: Boolean,
     val isRetro: Boolean = false,
     val isPoster: Boolean = false,
+    val isDot: Boolean = false,
+    val dotMatrixBackground: Boolean = false,
     val outlinedControls: Boolean = false,
     val vinylArtwork: Boolean = false,
     val cassetteTimer: Boolean = false,

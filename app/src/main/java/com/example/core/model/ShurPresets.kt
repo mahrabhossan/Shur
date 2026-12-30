@@ -224,6 +224,154 @@ object ShurPresets {
         )
     )
 
+    val DotLight = ShurThemeSpec(
+        id = ShurThemeId.DOT_LIGHT,
+        displayName = "Dot Light",
+        shortDescription = "Dot matrix & red",
+        palette = ShurPalette(
+            accent = 0xFFD71920,
+            onAccent = 0xFFFFFFFF,
+            accentContainer = 0xFFFCE8E9,
+            onAccentContainer = 0xFF8C0D12,
+            accentText = 0xFFD71920,
+            primary = 0xFF111111,
+            onPrimary = 0xFFFFFFFF,
+            primaryContainer = 0xFFF2F2F2,
+            onPrimaryContainer = 0xFF111111,
+            secondary = 0xFF5E5E5E,
+            onSecondary = 0xFFFFFFFF,
+            secondaryContainer = 0xFFF2F2F2,
+            onSecondaryContainer = 0xFF222222,
+            tertiary = 0xFFD71920,
+            onTertiary = 0xFFFFFFFF,
+            tertiaryContainer = 0xFFFCE8E9,
+            onTertiaryContainer = 0xFF8C0D12,
+            error = 0xFFB3261E,
+            onError = 0xFFFFFFFF,
+            errorContainer = 0xFFF9DEDC,
+            onErrorContainer = 0xFF410E0B,
+            background = 0xFFFFFFFF,
+            onBackground = 0xFF111111,
+            surface = 0xFFFFFFFF,
+            surfaceDim = 0xFFEBEBEB,
+            surfaceBright = 0xFFFFFFFF,
+            surfaceContainerLowest = 0xFFFFFFFF,
+            surfaceContainerLow = 0xFFFFFFFF,
+            surfaceContainer = 0xFFF4F4F4,
+            surfaceContainerHigh = 0xFFEDEDED,
+            surfaceContainerHighest = 0xFFE3E3E3,
+            onSurface = 0xFF111111,
+            surfaceVariant = 0xFFEDEDED,
+            onSurfaceVariant = 0xFF5E5E5E,
+            outline = 0xFFD1D1D1,
+            outlineVariant = 0xFFE0E0E0,
+            inverseSurface = 0xFF111111,
+            inverseOnSurface = 0xFFF5F5F5,
+            inversePrimary = 0xFFE62129
+        ),
+        typography = ShurTypographySpec(
+            displayFont = ShurFontRole.DOTO,
+            bodyFont = ShurFontRole.RADIO_CANADA_BIG,
+            monoFont = ShurFontRole.SOURCE_CODE_PRO,
+            headlineScale = 1.06f,
+            uppercaseHeadlines = false,
+            headlineLetterSpacingSp = 0.0f
+        ),
+        shapes = ShurShapeSpec(
+            smallRadiusDp = 10,
+            mediumRadiusDp = 24,
+            largeRadiusDp = 28,
+            extraLargeRadiusDp = 32
+        ),
+        flags = ShurStyleFlags(
+            isDark = false,
+            isRetro = false,
+            isPoster = false,
+            isDot = true,
+            dotMatrixBackground = true,
+            outlinedControls = true,
+            vinylArtwork = false,
+            cassetteTimer = false,
+            zeroPaddedTime = false,
+            monoSubtitles = false,
+            activeNavUsesOnSurfaceLabel = false
+        )
+    )
+
+    val DotDark = ShurThemeSpec(
+        id = ShurThemeId.DOT_DARK,
+        displayName = "Dot Dark",
+        shortDescription = "Black matrix & red",
+        palette = ShurPalette(
+            accent = 0xFFE62129,
+            onAccent = 0xFFFFFFFF,
+            accentContainer = 0xFF3A1013,
+            onAccentContainer = 0xFFFFD6D8,
+            accentText = 0xFFFF5C62,
+            primary = 0xFFF5F5F5,
+            onPrimary = 0xFF0A0A0A,
+            primaryContainer = 0xFF1E1E1E,
+            onPrimaryContainer = 0xFFF5F5F5,
+            secondary = 0xFFA6A6A6,
+            onSecondary = 0xFF0A0A0A,
+            secondaryContainer = 0xFF222222,
+            onSecondaryContainer = 0xFFEDEDED,
+            tertiary = 0xFFE62129,
+            onTertiary = 0xFFFFFFFF,
+            tertiaryContainer = 0xFF3A1013,
+            onTertiaryContainer = 0xFFFFD6D8,
+            error = 0xFFFF6B6B,
+            onError = 0xFF2B0505,
+            errorContainer = 0xFF5C1414,
+            onErrorContainer = 0xFFFFD6D6,
+            background = 0xFF0A0A0A,
+            onBackground = 0xFFF5F5F5,
+            surface = 0xFF0A0A0A,
+            surfaceDim = 0xFF050505,
+            surfaceBright = 0xFF262626,
+            surfaceContainerLowest = 0xFF0E0E0E,
+            surfaceContainerLow = 0xFF141414,
+            surfaceContainer = 0xFF1C1C1C,
+            surfaceContainerHigh = 0xFF242424,
+            surfaceContainerHighest = 0xFF2E2E2E,
+            onSurface = 0xFFF5F5F5,
+            surfaceVariant = 0xFF222222,
+            onSurfaceVariant = 0xFFA3A3A3,
+            outline = 0xFF3D3D3D,
+            outlineVariant = 0xFF2B2B2B,
+            inverseSurface = 0xFFF5F5F5,
+            inverseOnSurface = 0xFF0A0A0A,
+            inversePrimary = 0xFFD71920
+        ),
+        typography = ShurTypographySpec(
+            displayFont = ShurFontRole.DOTO,
+            bodyFont = ShurFontRole.RADIO_CANADA_BIG,
+            monoFont = ShurFontRole.SOURCE_CODE_PRO,
+            headlineScale = 1.06f,
+            uppercaseHeadlines = false,
+            headlineLetterSpacingSp = 0.0f
+        ),
+        shapes = ShurShapeSpec(
+            smallRadiusDp = 10,
+            mediumRadiusDp = 24,
+            largeRadiusDp = 28,
+            extraLargeRadiusDp = 32
+        ),
+        flags = ShurStyleFlags(
+            isDark = true,
+            isRetro = false,
+            isPoster = false,
+            isDot = true,
+            dotMatrixBackground = true,
+            outlinedControls = true,
+            vinylArtwork = false,
+            cassetteTimer = false,
+            zeroPaddedTime = false,
+            monoSubtitles = false,
+            activeNavUsesOnSurfaceLabel = false
+        )
+    )
+
     /**
      * Resolves the active ShurThemeSpec given the user's selected mode and current local hour (0..23).
      * Auto mode uses Minimal by day (06:00–18:59) and Poster at night (19:00–05:59).
@@ -236,6 +384,8 @@ object ShurPresets {
         ShurThemeId.MINIMAL -> Minimal
         ShurThemeId.RETRO -> Retro
         ShurThemeId.POSTER -> Poster
+        ShurThemeId.DOT_LIGHT -> DotLight
+        ShurThemeId.DOT_DARK -> DotDark
         ShurThemeId.AUTO -> if (hourOfDay in 6..18) Minimal else Poster
         ShurThemeId.CUSTOM -> customTheme ?: Minimal
     }

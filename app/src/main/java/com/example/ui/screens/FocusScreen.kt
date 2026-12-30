@@ -66,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.model.Track
 import com.example.core.state.BreakAudioMode
@@ -77,6 +78,7 @@ import com.example.core.state.TimerPreset
 import com.example.ui.components.ThumbnailArtwork
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
+import com.example.ui.theme.forText
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -116,8 +118,7 @@ fun FocusScreen(
 
     LazyColumn(
         modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface),
+            .fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 24.dp)
     ) {
         // Header with Daily Focus pill
@@ -194,7 +195,13 @@ fun FocusScreen(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .background(if (selected) colors.accent else colors.surfaceContainer)
+                                .background(
+                                    when {
+                                        selected -> colors.accent
+                                        spec.flags.isDot -> colors.surfaceContainerLow
+                                        else -> colors.surfaceContainer
+                                    }
+                                )
                                 .then(
                                     if (!selected && spec.flags.outlinedControls) {
                                         Modifier.border(1.dp, colors.outlineVariant, CircleShape)
@@ -283,10 +290,18 @@ fun FocusScreen(
                         )
                         Text(
                             text = timerState.formattedRemaining,
-                            style = if (spec.flags.isPoster) {
-                                MaterialTheme.typography.displayLarge.copy(fontFeatureSettings = "tnum")
-                            } else {
-                                type.monoLarge
+                            style = when {
+                                spec.flags.isDot -> MaterialTheme.typography.displayLarge.copy(
+                                    fontFamily = type.displayFamily,
+                                    fontSize = 44.sp,
+                                    lineHeight = 48.sp,
+                                    letterSpacing = 1.sp,
+                                    fontFeatureSettings = "tnum"
+                                )
+                                spec.flags.isPoster -> MaterialTheme.typography.displayLarge.copy(
+                                    fontFeatureSettings = "tnum"
+                                )
+                                else -> type.monoLarge
                             },
                             color = colors.onSurface,
                             modifier = Modifier.testTag("focus_timer_readout")
@@ -348,7 +363,7 @@ fun FocusScreen(
                             .weight(1f)
                             .heightIn(min = 48.dp)
                             .clip(CircleShape)
-                            .background(colors.surfaceContainer)
+                            .background(if (spec.flags.isDot) colors.surfaceContainerLow else colors.surfaceContainer)
                             .border(1.dp, colors.outlineVariant, CircleShape)
                             .clickable(onClick = onReset)
                             .padding(horizontal = 16.dp)
@@ -645,6 +660,72 @@ fun FocusScreen(
                     modifier = Modifier.padding(vertical = 20.dp)
                 )
             }
+        } else if (spec.flags.isDot) {
+            item(key = "calm_queue_dot_card", contentType = "calm_queue_card") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(colors.surfaceContainerLow)
+                        .border(1.dp, colors.outlineVariant, cardShape)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                ) {
+                    calmQueue.forEachIndexed { index, track ->
+                        val isFirst = index == 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 64.dp)
+                                .clickable { onTrackClick(track) }
+                                .padding(vertical = 12.dp)
+                                .testTag("calm_queue_row_${track.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                ThumbnailArtwork(
+                                    albumArtUri = track.albumArtUri,
+                                    contentDescription = track.title,
+                                    size = 48.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleMedium.forText(track.title),
+                                        color = if (isFirst) colors.accentText else colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sub = if (isFirst) {
+                                        "${track.artist} · ${stringResource(R.string.focus_playing_next)}"
+                                    } else {
+                                        track.artist
+                                    }
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.bodyMedium.forText(sub),
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                text = TimeFormatter.formatDuration(track.durationSeconds),
+                                style = type.monoMedium,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                        if (index < calmQueue.lastIndex) {
+                            HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
+                        }
+                    }
+                }
+            }
         } else {
             itemsIndexed(
                 items = calmQueue,
@@ -675,7 +756,7 @@ fun FocusScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
-                                style = MaterialTheme.typography.titleMedium,
+                                style = MaterialTheme.typography.titleMedium.forText(track.title),
                                 color = if (isFirst) colors.accentText else colors.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -686,7 +767,7 @@ fun FocusScreen(
                                     isFirst -> "${track.artist} · ${stringResource(R.string.focus_playing_next)}"
                                     else -> track.artist
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyMedium.forText(track.artist),
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis

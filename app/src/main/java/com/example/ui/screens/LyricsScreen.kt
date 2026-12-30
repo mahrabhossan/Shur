@@ -187,10 +187,10 @@ fun LyricsScreen(
     val artistIsBangla = remember(track?.artist) {
         track?.artist?.let { LyricsEngine.containsBangla(it) } == true
     }
-    val contentFontFamily = if (lyricsState.containsBangla) {
-        NotoSansBengaliFamily
-    } else {
-        type.displayFamily
+    val contentFontFamily = when {
+        lyricsState.containsBangla -> NotoSansBengaliFamily
+        ShurDesign.spec.flags.isDot -> type.bodyFamily
+        else -> type.displayFamily
     }
 
     val durationMs = (playbackProgress.durationSeconds.takeIf { it > 0 }

@@ -77,7 +77,8 @@ object CustomThemeJsonEngine {
         ShurFontRole.SOURCE_CODE_PRO to "Source Code Pro",
         ShurFontRole.BARLOW_CONDENSED to "Barlow Condensed",
         ShurFontRole.COMMISSIONER to "Commissioner",
-        ShurFontRole.FRAGMENT_MONO to "Fragment Mono"
+        ShurFontRole.FRAGMENT_MONO to "Fragment Mono",
+        ShurFontRole.DOTO to "Doto"
     )
 
     val ALLOWED_FONT_KEYS: List<String> = ShurFontRole.entries.map { it.name }
@@ -237,6 +238,7 @@ object CustomThemeJsonEngine {
 
         val isMonoFont = draft.fontRole == ShurFontRole.SOURCE_CODE_PRO || draft.fontRole == ShurFontRole.FRAGMENT_MONO
         val isPosterFont = draft.fontRole == ShurFontRole.BARLOW_CONDENSED
+        val isDotFont = draft.fontRole == ShurFontRole.DOTO
 
         val r = draft.cornerRadiusDp.coerceIn(MIN_CORNER_RADIUS_DP, MAX_CORNER_RADIUS_DP)
         val smallR = (r * 0.45f).toInt().coerceIn(0, 14)
@@ -290,11 +292,19 @@ object CustomThemeJsonEngine {
             ),
             typography = ShurTypographySpec(
                 displayFont = draft.fontRole,
-                bodyFont = draft.fontRole,
+                bodyFont = if (isDotFont) ShurFontRole.RADIO_CANADA_BIG else draft.fontRole,
                 monoFont = if (isMonoFont) draft.fontRole else ShurFontRole.SOURCE_CODE_PRO,
-                headlineScale = if (isPosterFont) 1.12f else 1.0f,
+                headlineScale = when {
+                    isPosterFont -> 1.12f
+                    isDotFont -> 1.05f
+                    else -> 1.0f
+                },
                 uppercaseHeadlines = isPosterFont,
-                headlineLetterSpacingSp = if (isPosterFont) 0.2f else -0.3f
+                headlineLetterSpacingSp = when {
+                    isPosterFont -> 0.2f
+                    isDotFont -> 0f
+                    else -> -0.3f
+                }
             ),
             shapes = ShurShapeSpec(
                 smallRadiusDp = smallR,
@@ -306,12 +316,14 @@ object CustomThemeJsonEngine {
                 isDark = draft.isDark,
                 isRetro = isMonoFont,
                 isPoster = isPosterFont,
-                outlinedControls = isMonoFont,
+                isDot = isDotFont,
+                dotMatrixBackground = isDotFont,
+                outlinedControls = isMonoFont || isDotFont,
                 vinylArtwork = false,
                 cassetteTimer = false,
                 zeroPaddedTime = isMonoFont,
                 monoSubtitles = isMonoFont,
-                activeNavUsesOnSurfaceLabel = draft.isDark
+                activeNavUsesOnSurfaceLabel = draft.isDark && !isDotFont
             )
         )
     }

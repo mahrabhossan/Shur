@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
@@ -65,6 +66,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -108,6 +110,7 @@ import com.example.core.state.SleepTimerEngine
 import com.example.core.state.TimeFormatter
 import com.example.core.state.TrackAudioFeatures
 import com.example.core.state.UserPlaylist
+import com.example.ui.components.AlbumArtworkImage
 import com.example.ui.components.CalmQueueBottomSheet
 import com.example.ui.components.HeroAlbumArtwork
 import com.example.ui.components.PlaybackSpeedBottomSheet
@@ -116,6 +119,8 @@ import com.example.ui.components.SleepTimerBottomSheet
 import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
+import com.example.ui.theme.forText
+import com.example.ui.theme.shurScreenBackground
 
 @Composable
 fun NowPlayingScreen(
@@ -181,7 +186,7 @@ fun NowPlayingScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .background(colors.surface)
+                .shurScreenBackground()
                 .windowInsetsPadding(topSafeInsets)
                 .windowInsetsPadding(bottomSafeInsets)
                 .verticalScroll(rememberScrollState())
@@ -286,7 +291,7 @@ fun NowPlayingScreen(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .shurScreenBackground()
     ) {
         val isCompactHeight = maxHeight < 700.dp
         val isShortLandscape = maxWidth > maxHeight && maxHeight < 520.dp
@@ -307,66 +312,176 @@ fun NowPlayingScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Full-bleed edge-to-edge cover art (no box frame, melts into surface below)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(artHeight)
-            ) {
-                HeroAlbumArtwork(
-                    albumArtUri = track.albumArtUri,
-                    contentDescription = "${track.title} by ${track.artist} cover art",
-                    isPlaying = playbackState.isPlaying,
-                    fadeTargetColor = colors.surface,
-                    modifier = Modifier.fillMaxSize()
-                )
-
-                // Floating top bar over translucent scrim
-                Row(
+            if (spec.flags.isDot) {
+                // Dot theme: top bar with crisp circular outlined icons & framed rounded square cover art
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .widthIn(max = 560.dp)
                         .windowInsetsPadding(topSafeInsets)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 14.dp else 22.dp)
                 ) {
-                    OverlayIconButton(
-                        icon = Icons.Filled.KeyboardArrowDown,
-                        contentDescription = stringResource(R.string.now_playing_collapse_desc),
-                        onClick = safeCollapse,
-                        testTag = "now_playing_collapse_button"
-                    )
-
-                    Text(
-                        text = contextLabel.uppercase(),
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp
-                        ),
-                        color = Color.White.copy(alpha = 0.92f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .padding(horizontal = 12.dp)
-                    )
-
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(colors.surfaceContainerLow)
+                                .border(1.dp, colors.outlineVariant, CircleShape)
+                                .clickable(onClick = safeCollapse)
+                                .testTag("now_playing_collapse_button"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.now_playing_collapse_desc),
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = stringResource(R.string.now_playing_context_minimal),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = contextLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainerLow)
+                                    .border(1.dp, colors.outlineVariant, CircleShape)
+                                    .clickable(onClick = safeOpenLyrics)
+                                    .testTag("now_playing_lyrics_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lyrics,
+                                    contentDescription = stringResource(R.string.now_playing_lyrics_desc),
+                                    tint = colors.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.surfaceContainerLow)
+                                    .border(1.dp, colors.outlineVariant, CircleShape)
+                                    .clickable { showQueueSheet = true }
+                                    .testTag("now_playing_queue_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                                    contentDescription = stringResource(R.string.now_playing_queue_desc),
+                                    tint = colors.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    val dotArtSize = minOf(this@BoxWithConstraints.maxWidth - 48.dp, artHeight * 0.92f).coerceAtLeast(180.dp)
+                    val dotArtShape = RoundedCornerShape(spec.shapes.mediumRadiusDp.dp)
+                    AlbumArtworkImage(
+                        albumArtUri = track.albumArtUri,
+                        contentDescription = "${track.title} by ${track.artist} cover art",
+                        isHero = true,
+                        modifier = Modifier
+                            .size(dotArtSize)
+                            .clip(dotArtShape)
+                            .border(1.dp, colors.outlineVariant, dotArtShape)
+                    )
+                }
+            } else {
+                // Full-bleed edge-to-edge cover art (no box frame, melts into surface below)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(artHeight)
+                ) {
+                    HeroAlbumArtwork(
+                        albumArtUri = track.albumArtUri,
+                        contentDescription = "${track.title} by ${track.artist} cover art",
+                        isPlaying = playbackState.isPlaying,
+                        fadeTargetColor = colors.surface,
+                        modifier = Modifier.fillMaxSize()
+                    )
+
+                    // Floating top bar over translucent scrim
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(topSafeInsets)
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OverlayIconButton(
-                            icon = Icons.Filled.Lyrics,
-                            contentDescription = stringResource(R.string.now_playing_lyrics_desc),
-                            onClick = safeOpenLyrics,
-                            testTag = "now_playing_lyrics_button"
+                            icon = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = stringResource(R.string.now_playing_collapse_desc),
+                            onClick = safeCollapse,
+                            testTag = "now_playing_collapse_button"
                         )
-                        OverlayIconButton(
-                            icon = Icons.AutoMirrored.Filled.QueueMusic,
-                            contentDescription = stringResource(R.string.now_playing_queue_desc),
-                            onClick = { showQueueSheet = true },
-                            testTag = "now_playing_queue_button"
+
+                        Text(
+                            text = contextLabel.uppercase(),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.2.sp
+                            ),
+                            color = Color.White.copy(alpha = 0.92f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 12.dp)
                         )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OverlayIconButton(
+                                icon = Icons.Filled.Lyrics,
+                                contentDescription = stringResource(R.string.now_playing_lyrics_desc),
+                                onClick = safeOpenLyrics,
+                                testTag = "now_playing_lyrics_button"
+                            )
+                            OverlayIconButton(
+                                icon = Icons.AutoMirrored.Filled.QueueMusic,
+                                contentDescription = stringResource(R.string.now_playing_queue_desc),
+                                onClick = { showQueueSheet = true },
+                                testTag = "now_playing_queue_button"
+                            )
+                        }
                     }
                 }
             }
@@ -393,23 +508,25 @@ fun NowPlayingScreen(
                             .padding(end = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        val displayTitle = track.title.asShurHeadline(spec)
                         Text(
-                            text = track.title.asShurHeadline(spec),
+                            text = displayTitle,
                             style = MaterialTheme.typography.displayLarge.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = titleFontSize,
                                 lineHeight = titleLineHeight,
-                                letterSpacing = (-0.6).sp
-                            ),
+                                letterSpacing = if (spec.flags.isDot) 0.sp else (-0.6).sp
+                            ).forText(displayTitle),
                             color = colors.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        val trackSub = track.subtitle(isRetro = false, showAlbum = true)
                         Text(
-                            text = track.subtitle(isRetro = false, showAlbum = true),
+                            text = trackSub,
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontWeight = FontWeight.SemiBold
-                            ),
+                            ).forText(trackSub),
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -424,7 +541,11 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .size(48.dp)
                                 .clip(CircleShape)
-                                .background(colors.surfaceContainer)
+                                .background(if (spec.flags.isDot) colors.surfaceContainerLow else colors.surfaceContainer)
+                                .then(
+                                    if (spec.flags.isDot) Modifier.border(1.dp, colors.outlineVariant, CircleShape)
+                                    else Modifier
+                                )
                                 .clickable { showPlaylistPicker = true }
                                 .testTag("now_playing_add_to_playlist_button"),
                             contentAlignment = Alignment.Center
@@ -442,7 +563,22 @@ fun NowPlayingScreen(
                                 .size(48.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isBookmarked) colors.accentContainer else colors.surfaceContainer
+                                    when {
+                                        isBookmarked -> colors.accentContainer
+                                        spec.flags.isDot -> colors.surfaceContainerLow
+                                        else -> colors.surfaceContainer
+                                    }
+                                )
+                                .then(
+                                    if (spec.flags.isDot) {
+                                        Modifier.border(
+                                            1.dp,
+                                            if (isBookmarked) colors.accent else colors.outlineVariant,
+                                            CircleShape
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
                                 )
                                 .clickable { safeToggleBookmark(track.id) }
                                 .testTag("now_playing_bookmark_button"),
@@ -476,15 +612,32 @@ fun NowPlayingScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onToggleShuffle,
-                        modifier = Modifier.testTag("now_playing_shuffle_button")
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (spec.flags.isDot) {
+                                    Modifier
+                                        .background(colors.surfaceContainerLow)
+                                        .border(
+                                            1.dp,
+                                            if (playbackState.shuffleEnabled) colors.accent else colors.outlineVariant,
+                                            CircleShape
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable(onClick = onToggleShuffle)
+                            .testTag("now_playing_shuffle_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Shuffle,
                             contentDescription = stringResource(R.string.now_playing_shuffle_desc),
                             tint = if (playbackState.shuffleEnabled) colors.accent else colors.onSurfaceVariant,
-                            modifier = Modifier.size(23.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
@@ -492,7 +645,11 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .size(skipButtonSize)
                             .clip(CircleShape)
-                            .background(colors.surfaceContainer)
+                            .background(if (spec.flags.isDot) colors.surfaceContainerLow else colors.surfaceContainer)
+                            .then(
+                                if (spec.flags.isDot) Modifier.border(1.dp, colors.outlineVariant, CircleShape)
+                                else Modifier
+                            )
                             .clickable(onClick = safePrevious)
                             .testTag("now_playing_prev_button"),
                         contentAlignment = Alignment.Center
@@ -560,7 +717,11 @@ fun NowPlayingScreen(
                         modifier = Modifier
                             .size(skipButtonSize)
                             .clip(CircleShape)
-                            .background(colors.surfaceContainer)
+                            .background(if (spec.flags.isDot) colors.surfaceContainerLow else colors.surfaceContainer)
+                            .then(
+                                if (spec.flags.isDot) Modifier.border(1.dp, colors.outlineVariant, CircleShape)
+                                else Modifier
+                            )
                             .clickable(onClick = safeNext)
                             .testTag("now_playing_next_button"),
                         contentAlignment = Alignment.Center
@@ -573,9 +734,26 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    IconButton(
-                        onClick = onCycleRepeat,
-                        modifier = Modifier.testTag("now_playing_repeat_button")
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .then(
+                                if (spec.flags.isDot) {
+                                    Modifier
+                                        .background(colors.surfaceContainerLow)
+                                        .border(
+                                            1.dp,
+                                            if (playbackState.repeatMode != RepeatMode.OFF) colors.accent else colors.outlineVariant,
+                                            CircleShape
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable(onClick = onCycleRepeat)
+                            .testTag("now_playing_repeat_button"),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = if (playbackState.repeatMode == RepeatMode.ONE) {
@@ -589,9 +767,13 @@ fun NowPlayingScreen(
                             } else {
                                 colors.accent
                             },
-                            modifier = Modifier.size(23.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
+                }
+
+                if (spec.flags.isDot) {
+                    HorizontalDivider(thickness = 1.dp, color = colors.outlineVariant)
                 }
 
                 // Bottom Utility Actions (Play similar + Focus pill + Audio info)
@@ -649,7 +831,7 @@ fun NowPlayingScreen(
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .background(colors.surfaceContainer)
+                                .background(if (spec.flags.isDot) colors.surfaceContainerLow else colors.surfaceContainer)
                                 .then(
                                     if (spec.flags.outlinedControls) {
                                         Modifier.border(1.dp, colors.outlineVariant, CircleShape)
@@ -693,7 +875,11 @@ fun NowPlayingScreen(
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (isCustomSpeed) colors.accentContainer else colors.surfaceContainer
+                                    when {
+                                        isCustomSpeed -> colors.accentContainer
+                                        spec.flags.isDot -> colors.surfaceContainerLow
+                                        else -> colors.surfaceContainer
+                                    }
                                 )
                                 .then(
                                     if (spec.flags.outlinedControls) {
@@ -732,7 +918,11 @@ fun NowPlayingScreen(
                                 .heightIn(min = 48.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    if (sleepTimer.isActive) colors.accentContainer else colors.surfaceContainer
+                                    when {
+                                        sleepTimer.isActive -> colors.accentContainer
+                                        spec.flags.isDot -> colors.surfaceContainerLow
+                                        else -> colors.surfaceContainer
+                                    }
                                 )
                                 .then(
                                     if (spec.flags.outlinedControls) {

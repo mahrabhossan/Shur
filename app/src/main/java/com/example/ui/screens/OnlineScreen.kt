@@ -81,6 +81,7 @@ import com.example.ui.components.ThumbnailArtwork
 import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
+import com.example.ui.theme.forText
 
 data class OnlineUiState(
     val query: String = "",
@@ -165,7 +166,7 @@ fun OnlineScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(cardShape)
-                    .background(colors.surfaceContainer)
+                    .background(if (spec.flags.isDot) colors.surfaceContainerLow else colors.surfaceContainer)
                     .then(
                         if (spec.flags.outlinedControls) {
                             Modifier.border(1.dp, colors.outlineVariant, cardShape)
@@ -715,10 +716,25 @@ fun OnlineScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (isActive) colors.accentContainer.copy(alpha = 0.55f) else colors.surface)
+                        .clip(RoundedCornerShape(if (spec.flags.isDot) 16.dp else 12.dp))
+                        .background(
+                            if (isActive) colors.accentContainer.copy(alpha = 0.55f)
+                            else if (spec.flags.isDot) colors.surfaceContainerLow
+                            else androidx.compose.ui.graphics.Color.Transparent
+                        )
+                        .then(
+                            if (spec.flags.isDot) {
+                                Modifier.border(
+                                    1.dp,
+                                    if (isActive) colors.accent else colors.outlineVariant,
+                                    RoundedCornerShape(16.dp)
+                                )
+                            } else {
+                                Modifier
+                            }
+                        )
                         .clickable(enabled = !isLoadingThis) { safePlayTrack(track) }
-                        .padding(vertical = 10.dp, horizontal = 6.dp)
+                        .padding(vertical = 10.dp, horizontal = 10.dp)
                         .testTag("online_result_${track.id}"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -736,7 +752,7 @@ fun OnlineScreen(
                     ) {
                         Text(
                             text = track.title,
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleMedium.forText(track.title),
                             color = if (isActive) colors.accentText else colors.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

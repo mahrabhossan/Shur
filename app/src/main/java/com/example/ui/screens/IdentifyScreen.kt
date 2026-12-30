@@ -61,6 +61,7 @@ import com.example.ui.components.ThumbnailArtwork
 import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
+import com.example.ui.theme.forText
 import kotlin.math.roundToInt
 
 @Composable
@@ -103,8 +104,7 @@ fun IdentifyScreen(
 
     LazyColumn(
         modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface),
+            .fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
@@ -230,6 +230,11 @@ fun IdentifyScreen(
                                     .background(colors.onSurface)
                                     .border(2.dp, colors.outlineVariant, CircleShape)
                                     .padding(10.dp)
+                            } else if (spec.flags.isDot) {
+                                Modifier
+                                    .background(colors.surfaceContainerLow.copy(alpha = 0.92f))
+                                    .border(1.dp, colors.outlineVariant, CircleShape)
+                                    .padding(14.dp)
                             } else {
                                 Modifier
                                     .border(1.dp, colors.outlineVariant, CircleShape)
@@ -378,14 +383,15 @@ fun IdentifyScreen(
                                         )
                                         Text(
                                             text = track.title,
-                                            style = MaterialTheme.typography.titleLarge,
+                                            style = MaterialTheme.typography.titleLarge.forText(track.title),
                                             color = colors.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        val albumMeta = track.albumWithYear()
                                         Text(
-                                            text = track.albumWithYear(),
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            text = albumMeta,
+                                            style = MaterialTheme.typography.bodyMedium.forText(albumMeta),
                                             color = colors.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
+import com.example.ui.theme.shurScreenBackground
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,7 +131,7 @@ fun ShurOpeningAnimationOverlay(
                 scaleX = overlayScale.value
                 scaleY = overlayScale.value
             }
-            .background(colors.background),
+            .shurScreenBackground(spec = spec, colors = colors),
         contentAlignment = Alignment.Center
     ) {
         Column(

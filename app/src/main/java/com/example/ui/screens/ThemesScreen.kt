@@ -100,8 +100,7 @@ fun ThemesScreen(
 
     LazyColumn(
         modifier = modifier
-            .fillMaxSize()
-            .background(colors.surface),
+            .fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)
     ) {
@@ -396,6 +395,30 @@ fun ThemesScreen(
                         onClick = { safeSelectTheme(ShurThemeId.AUTO) },
                         swatchContent = { AutoSplitSwatch() },
                         testTag = "theme_card_auto",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ThemePresetCard(
+                        title = "Dot Light",
+                        subtitle = "Dot matrix & red",
+                        isActive = selectedId == ShurThemeId.DOT_LIGHT,
+                        onClick = { safeSelectTheme(ShurThemeId.DOT_LIGHT) },
+                        swatchContent = { DotPresetSwatch(ShurPresets.DotLight) },
+                        testTag = "theme_card_dot_light",
+                        modifier = Modifier.weight(1f)
+                    )
+                    ThemePresetCard(
+                        title = "Dot Dark",
+                        subtitle = "Black matrix & red",
+                        isActive = selectedId == ShurThemeId.DOT_DARK,
+                        onClick = { safeSelectTheme(ShurThemeId.DOT_DARK) },
+                        swatchContent = { DotPresetSwatch(ShurPresets.DotDark) },
+                        testTag = "theme_card_dot_dark",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -860,3 +883,63 @@ private fun AutoSplitSwatch() {
         }
     }
 }
+
+@Composable
+private fun DotPresetSwatch(preset: ShurThemeSpec) {
+    val swatchShape = RoundedCornerShape(10.dp)
+    val bg = Color(preset.palette.background)
+    val fg = Color(preset.palette.onSurface)
+    val accent = Color(preset.palette.accent)
+    val outline = Color(preset.palette.outlineVariant)
+    val dotAlpha = if (preset.flags.isDark) 0.22f else 0.16f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clip(swatchShape)
+            .background(bg)
+            .border(1.dp, outline, swatchShape)
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+            val step = 8.dp.toPx()
+            val radius = 0.9.dp.toPx()
+            val dotColor = fg.copy(alpha = dotAlpha)
+            var y = step / 2f
+            while (y < size.height) {
+                var x = step / 2f
+                while (x < size.width) {
+                    drawCircle(
+                        color = dotColor,
+                        radius = radius,
+                        center = androidx.compose.ui.geometry.Offset(x, y)
+                    )
+                    x += step
+                }
+                y += step
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Aa",
+                fontFamily = com.example.ui.theme.DotoFamily,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                color = fg,
+                fontSize = androidx.compose.ui.unit.TextUnit(20f, androidx.compose.ui.unit.TextUnitType.Sp)
+            )
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+            )
+        }
+    }
+}
+

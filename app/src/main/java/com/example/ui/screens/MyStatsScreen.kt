@@ -70,6 +70,7 @@ import com.example.core.state.WeeklyFocusDay
 import com.example.ui.components.rememberThrottledAction
 import com.example.ui.theme.ShurDesign
 import com.example.ui.theme.asShurHeadline
+import com.example.ui.theme.shurScreenBackground
 import java.util.Locale
 
 @Composable
@@ -109,7 +110,7 @@ fun MyStatsScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.surface)
+            .shurScreenBackground()
             .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars),
         contentAlignment = Alignment.TopCenter

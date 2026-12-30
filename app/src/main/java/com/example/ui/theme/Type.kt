@@ -47,6 +47,13 @@ val FragmentMonoFamily = FontFamily(
     Font(R.font.fragment_mono, FontWeight.SemiBold)
 )
 
+val DotoFamily = FontFamily(
+    Font(R.font.doto, FontWeight.Normal),
+    Font(R.font.doto, FontWeight.Medium),
+    Font(R.font.doto, FontWeight.SemiBold),
+    Font(R.font.doto, FontWeight.Bold)
+)
+
 val NotoSansBengaliFamily = FontFamily(
     Font(R.font.noto_sans_bengali, FontWeight.Normal),
     Font(R.font.noto_sans_bengali, FontWeight.Medium),
@@ -61,7 +68,20 @@ fun ShurFontRole.toFontFamily(): FontFamily = when (this) {
     ShurFontRole.BARLOW_CONDENSED -> BarlowCondensedFamily
     ShurFontRole.COMMISSIONER -> CommissionerFamily
     ShurFontRole.FRAGMENT_MONO -> FragmentMonoFamily
+    ShurFontRole.DOTO -> DotoFamily
 }
+
+/**
+ * Returns true if the string contains any Bengali Unicode character (\u0980..\u09FF).
+ */
+fun String.containsBangla(): Boolean = any { it in '\u0980'..'\u09FF' }
+
+/**
+ * Applies bundled Noto Sans Bengali whenever text contains Bangla characters so headings
+ * using Doto (Latin/digits only) and body copy both render cleanly and legibly.
+ */
+fun TextStyle.forText(text: String): TextStyle =
+    if (text.containsBangla()) copy(fontFamily = NotoSansBengaliFamily) else this
 
 data class ShurTypeTokens(
     val displayFamily: FontFamily,
