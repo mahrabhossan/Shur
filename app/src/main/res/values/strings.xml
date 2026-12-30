@@ -232,4 +232,44 @@
     <string name="online_add_to_queue_desc">Add to online queue</string>
     <string name="online_remove_from_queue_desc">Remove from online queue</string>
     <string name="online_added_queue_snackbar">Added to online queue</string>
+
+    <!-- My Stats (Offline) -->
+    <string name="stats_open_desc">Open My Stats</string>
+    <string name="stats_back_desc">Back</string>
+    <string name="stats_title">My Stats</string>
+    <string name="stats_subtitle_minimal">100% offline · Saved on this device</string>
+    <string name="stats_subtitle_retro">OFFLINE LOG · TAPE &amp; FOCUS STATS</string>
+    <string name="stats_focus_open_button">My stats</string>
+    <string name="stats_export_csv">Export stats CSV</string>
+    <string name="stats_export_success">Exported My Stats CSV</string>
+    <string name="stats_export_failed">Could not export My Stats CSV</string>
+    <string name="stats_clear_desc">Clear stats</string>
+    <string name="stats_clear_dialog_title">Clear local stats?</string>
+    <string name="stats_clear_dialog_body">This removes all locally recorded plays, skips, listening hours, and focus session logs from this device.</string>
+    <string name="stats_cancel">Cancel</string>
+    <string name="stats_clear_confirm">Clear</string>
+    <string name="stats_kpi_listening_time">Listening time</string>
+    <string name="stats_kpi_plays_skips">Plays &amp; skips</string>
+    <string name="stats_kpi_plays_sub">%1$d plays · %2$d skips</string>
+    <string name="stats_kpi_skip_rate">Skip rate</string>
+    <string name="stats_kpi_weekly_focus">Weekly focus</string>
+    <string name="stats_kpi_focus_sessions">%1$d completed</string>
+    <string name="stats_card_skip_rate_title">Skip rate</string>
+    <string name="stats_skip_played_label">Finished / kept</string>
+    <string name="stats_skip_skipped_label">Skipped</string>
+    <string name="stats_skip_total_plays">Total plays</string>
+    <string name="stats_card_hourly_title">Listening by hour</string>
+    <string name="stats_hourly_peak">Peak: %1$s</string>
+    <string name="stats_hourly_no_peak">No plays yet</string>
+    <string name="stats_hourly_selected">%1$s · %2$s · %3$d plays</string>
+    <string name="stats_card_weekly_focus_title">Weekly focus minutes</string>
+    <string name="stats_weekly_focus_sessions">%1$d sessions (%2$d completed)</string>
+    <string name="stats_card_top_songs_title">Top songs</string>
+    <string name="stats_top_songs_empty">Play songs in Library or Online to build your offline top chart.</string>
+    <string name="stats_song_meta">%1$d plays · %2$d skips · %3$s</string>
+    <string name="stats_card_focus_noskip_title">Focus without skipping</string>
+    <string name="stats_focus_noskip_sub">Songs played during Focus sessions with 0 skips</string>
+    <string name="stats_focus_noskip_badge">0 skips</string>
+    <string name="stats_focus_noskip_meta">%1$d focus plays · %2$s listened</string>
+    <string name="stats_focus_noskip_empty">Start a Focus session with music playing. Tracks you finish without skipping will appear here.</string>
 </resources>

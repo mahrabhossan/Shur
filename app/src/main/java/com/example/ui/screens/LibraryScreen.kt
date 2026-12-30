@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.MusicNote
@@ -81,6 +82,7 @@ fun LibraryScreen(
     onRequestPermission: () -> Unit,
     onOpenSettings: () -> Unit,
     onRescan: () -> Unit,
+    onOpenStats: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = ShurDesign.colors
@@ -152,11 +154,35 @@ fun LibraryScreen(
                     )
                 }
 
-                if (loadState == LibraryLoadState.LOADED || loadState == LibraryLoadState.LOADING) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainer)
+                            .then(
+                                if (spec.flags.outlinedControls) {
+                                    Modifier.border(1.dp, colors.outlineVariant, CircleShape)
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .clickable(onClick = onOpenStats)
+                            .testTag("library_stats_button"),
+                        contentAlignment = Alignment.Center
                     ) {
+                        Icon(
+                            imageVector = Icons.Filled.BarChart,
+                            contentDescription = stringResource(R.string.stats_open_desc),
+                            tint = colors.accent,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    if (loadState == LibraryLoadState.LOADED || loadState == LibraryLoadState.LOADING) {
                         Box(
                             modifier = Modifier
                                 .size(48.dp)

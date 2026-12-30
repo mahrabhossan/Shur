@@ -16,6 +16,9 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.core.model.Track
 import com.example.core.state.FingerprintHash
+import com.example.core.state.FocusSessionRecord
+import com.example.core.state.ListeningEvent
+import com.example.core.state.ListeningEventType
 import com.example.core.state.NoiseLevel
 import com.example.core.state.RecognitionTrial
 import com.example.core.state.TrackAudioFeatures
@@ -106,6 +109,72 @@ data class RecognitionTrialEntity(
     )
 }
 
+/**
+ * Room table recording every offline play, skip, and listening chunk locally.
+ */
+@Entity(
+    tableName = "listening_events",
+    indices = [
+        Index(value = ["dateKey"]),
+        Index(value = ["trackId"])
+    ]
+)
+data class ListeningEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val timestampMs: Long,
+    val dateKey: String,
+    val hourOfDay: Int,
+    val trackId: String,
+    val trackTitle: String,
+    val artist: String,
+    val eventType: String,
+    val listenedSeconds: Int,
+    val duringFocusSession: Boolean
+) {
+    fun toDomain(): ListeningEvent = ListeningEvent(
+        id = id,
+        timestampMs = timestampMs,
+        dateKey = dateKey,
+        hourOfDay = hourOfDay,
+        trackId = trackId,
+        trackTitle = trackTitle,
+        artist = artist,
+        eventType = ListeningEventType.entries.firstOrNull { it.name == eventType }
+            ?: ListeningEventType.PLAY,
+        listenedSeconds = listenedSeconds,
+        duringFocusSession = duringFocusSession
+    )
+}
+
+/**
+ * Room table recording completed and partial focus sessions locally on the phone.
+ */
+@Entity(
+    tableName = "focus_sessions",
+    indices = [Index(value = ["dateKey"])]
+)
+data class FocusSessionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val startedAtMs: Long,
+    val endedAtMs: Long,
+    val dateKey: String,
+    val presetName: String,
+    val plannedMinutes: Int,
+    val actualSeconds: Int,
+    val completed: Boolean
+) {
+    fun toDomain(): FocusSessionRecord = FocusSessionRecord(
+        id = id,
+        startedAtMs = startedAtMs,
+        endedAtMs = endedAtMs,
+        dateKey = dateKey,
+        presetName = presetName,
+        plannedMinutes = plannedMinutes,
+        actualSeconds = actualSeconds,
+        completed = completed
+    )
+}
+
 @Dao
 interface AudioAnalysisDao {
     @Query("SELECT * FROM track_audio_features")
@@ -160,19 +229,47 @@ interface RecognitionTrialDao {
     suspend fun deleteAll()
 }
 
+@Dao
+interface ListeningEventDao {
+    @Query("SELECT * FROM listening_events ORDER BY timestampMs DESC, id DESC")
+    fun observeAll(): Flow<List<ListeningEventEntity>>
+
+    @Insert
+    suspend fun insert(entity: ListeningEventEntity): Long
+
+    @Query("DELETE FROM listening_events")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface FocusSessionDao {
+    @Query("SELECT * FROM focus_sessions ORDER BY endedAtMs DESC, id DESC")
+    fun observeAll(): Flow<List<FocusSessionEntity>>
+
+    @Insert
+    suspend fun insert(entity: FocusSessionEntity): Long
+
+    @Query("DELETE FROM focus_sessions")
+    suspend fun deleteAll()
+}
+
 @Database(
     entities = [
         AudioFeatureEntity::class,
         AudioFingerprintEntity::class,
-        RecognitionTrialEntity::class
+        RecognitionTrialEntity::class,
+        ListeningEventEntity::class,
+        FocusSessionEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class ShurAnalysisDatabase : RoomDatabase() {
     abstract fun audioAnalysisDao(): AudioAnalysisDao
     abstract fun audioFingerprintDao(): AudioFingerprintDao
     abstract fun recognitionTrialDao(): RecognitionTrialDao
+    abstract fun listeningEventDao(): ListeningEventDao
+    abstract fun focusSessionDao(): FocusSessionDao
 
     companion object {
         @Volatile
@@ -226,6 +323,51 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
             }
         }
 
+        // Adds offline listening events and focus sessions tables for My Stats.
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `listening_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timestampMs` INTEGER NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `hourOfDay` INTEGER NOT NULL,
+                        `trackId` TEXT NOT NULL,
+                        `trackTitle` TEXT NOT NULL,
+                        `artist` TEXT NOT NULL,
+                        `eventType` TEXT NOT NULL,
+                        `listenedSeconds` INTEGER NOT NULL,
+                        `duringFocusSession` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_listening_events_dateKey` ON `listening_events` (`dateKey`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_listening_events_trackId` ON `listening_events` (`trackId`)"
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `focus_sessions` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `startedAtMs` INTEGER NOT NULL,
+                        `endedAtMs` INTEGER NOT NULL,
+                        `dateKey` TEXT NOT NULL,
+                        `presetName` TEXT NOT NULL,
+                        `plannedMinutes` INTEGER NOT NULL,
+                        `actualSeconds` INTEGER NOT NULL,
+                        `completed` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_focus_sessions_dateKey` ON `focus_sessions` (`dateKey`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): ShurAnalysisDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -233,7 +375,7 @@ abstract class ShurAnalysisDatabase : RoomDatabase() {
                     ShurAnalysisDatabase::class.java,
                     "shur_audio_analysis.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }
@@ -249,6 +391,8 @@ class AudioAnalysisRepository(context: Context) {
     private val dao = db.audioAnalysisDao()
     private val fingerprintDao = db.audioFingerprintDao()
     private val trialDao = db.recognitionTrialDao()
+    private val listeningEventDao = db.listeningEventDao()
+    private val focusSessionDao = db.focusSessionDao()
 
     val featuresMap: Flow<Map<String, TrackAudioFeatures>> = dao.observeAll().map { rows ->
         rows.associate { it.trackId to it.toDomain() }
@@ -257,6 +401,14 @@ class AudioAnalysisRepository(context: Context) {
     val indexedTrackCount: Flow<Int> = fingerprintDao.observeIndexedTrackCount()
 
     val recognitionTrials: Flow<List<RecognitionTrial>> = trialDao.observeAll().map { rows ->
+        rows.map { it.toDomain() }
+    }
+
+    val listeningEvents: Flow<List<ListeningEvent>> = listeningEventDao.observeAll().map { rows ->
+        rows.map { it.toDomain() }
+    }
+
+    val focusSessions: Flow<List<FocusSessionRecord>> = focusSessionDao.observeAll().map { rows ->
         rows.map { it.toDomain() }
     }
 
@@ -343,5 +495,40 @@ class AudioAnalysisRepository(context: Context) {
 
     suspend fun clearTrials() {
         trialDao.deleteAll()
+    }
+
+    suspend fun recordListeningEvent(event: ListeningEvent) {
+        listeningEventDao.insert(
+            ListeningEventEntity(
+                timestampMs = event.timestampMs,
+                dateKey = event.dateKey,
+                hourOfDay = event.hourOfDay,
+                trackId = event.trackId,
+                trackTitle = event.trackTitle,
+                artist = event.artist,
+                eventType = event.eventType.name,
+                listenedSeconds = event.listenedSeconds,
+                duringFocusSession = event.duringFocusSession
+            )
+        )
+    }
+
+    suspend fun recordFocusSession(session: FocusSessionRecord) {
+        focusSessionDao.insert(
+            FocusSessionEntity(
+                startedAtMs = session.startedAtMs,
+                endedAtMs = session.endedAtMs,
+                dateKey = session.dateKey,
+                presetName = session.presetName,
+                plannedMinutes = session.plannedMinutes,
+                actualSeconds = session.actualSeconds,
+                completed = session.completed
+            )
+        )
+    }
+
+    suspend fun clearListeningStats() {
+        listeningEventDao.deleteAll()
+        focusSessionDao.deleteAll()
     }
 }

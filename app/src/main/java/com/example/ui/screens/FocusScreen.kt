@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -99,6 +100,7 @@ fun FocusScreen(
     onPlayCalmQueue: () -> Unit,
     onAutoFillCalmQueue: () -> Unit,
     onTrackClick: (Track) -> Unit,
+    onOpenStats: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = ShurDesign.colors
@@ -532,7 +534,8 @@ fun FocusScreen(
         item {
             DailyFocusCard(
                 todayMinutes = timerState.todayFocusMinutes,
-                recentDays = recentDays
+                recentDays = recentDays,
+                onOpenStats = onOpenStats
             )
             Spacer(Modifier.height(24.dp))
         }
@@ -825,7 +828,8 @@ private fun BreakModeChip(
 @Composable
 private fun DailyFocusCard(
     todayMinutes: Int,
-    recentDays: List<Triple<String, String, Int>>
+    recentDays: List<Triple<String, String, Int>>,
+    onOpenStats: () -> Unit
 ) {
     val colors = ShurDesign.colors
     val spec = ShurDesign.spec
@@ -907,6 +911,33 @@ private fun DailyFocusCard(
                     )
                 }
             }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(CircleShape)
+                .background(colors.surfaceContainer)
+                .border(1.dp, colors.outlineVariant, CircleShape)
+                .clickable(onClick = onOpenStats)
+                .padding(horizontal = 16.dp)
+                .testTag("focus_my_stats_button"),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.BarChart,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = stringResource(R.string.stats_focus_open_button),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.onSurface,
+                maxLines = 1
+            )
         }
     }
 }

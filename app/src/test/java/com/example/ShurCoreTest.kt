@@ -9,16 +9,20 @@ import com.example.core.model.Track
 import com.example.core.state.AudioFingerprintEngine
 import com.example.core.state.AudioMoodEngine
 import com.example.core.state.BreakAudioMode
+import com.example.core.state.FocusSessionRecord
 import com.example.core.state.FocusTimerEngine
 import com.example.core.state.FocusTimerEvent
 import com.example.core.state.FocusTimerState
 import com.example.core.state.LibraryFilter
+import com.example.core.state.ListeningEvent
+import com.example.core.state.ListeningEventType
 import com.example.core.state.NoiseLevel
 import com.example.core.state.PlaybackState
 import com.example.core.state.PlayerEngine
 import com.example.core.state.RecognitionTestEngine
 import com.example.core.state.RecognitionTrial
 import com.example.core.state.RepeatMode
+import com.example.core.state.StatsEngine
 import com.example.core.state.TimeFormatter
 import com.example.core.state.TimerPhase
 import com.example.core.state.TimerPreset
@@ -418,5 +422,135 @@ class ShurCoreTest {
         // Reject markdown-wrapped non-raw JSON.
         val fenced = "```json\n$validJson\n```"
         assertTrue(CustomThemeJsonEngine.validateAndBuild(fenced) is CustomThemeValidationResult.Invalid)
+    }
+
+    @Test
+    fun myStatsAggregationFocusNoSkipAndCsvExportWork() {
+        val events = listOf(
+            // Song 1: played twice in focus without skipping, 240s listened at 21:00
+            ListeningEvent(
+                id = 1,
+                timestampMs = 1_700_000_000_000L,
+                dateKey = "2026-12-29",
+                hourOfDay = 21,
+                trackId = "1",
+                trackTitle = "Midnight, \"Rain\" Mix",
+                artist = "Kiasmos",
+                eventType = ListeningEventType.PLAY,
+                duringFocusSession = true
+            ),
+            ListeningEvent(
+                id = 2,
+                timestampMs = 1_700_000_120_000L,
+                dateKey = "2026-12-29",
+                hourOfDay = 21,
+                trackId = "1",
+                trackTitle = "Midnight, \"Rain\" Mix",
+                artist = "Kiasmos",
+                eventType = ListeningEventType.LISTEN,
+                listenedSeconds = 240,
+                duringFocusSession = true
+            ),
+            ListeningEvent(
+                id = 3,
+                timestampMs = 1_700_000_300_000L,
+                dateKey = "2026-12-29",
+                hourOfDay = 21,
+                trackId = "1",
+                trackTitle = "Midnight, \"Rain\" Mix",
+                artist = "Kiasmos",
+                eventType = ListeningEventType.PLAY,
+                duringFocusSession = true
+            ),
+            // Song 2: played once in focus and skipped in focus -> excluded from focusNoSkipSongs
+            ListeningEvent(
+                id = 4,
+                timestampMs = 1_700_000_400_000L,
+                dateKey = "2026-12-29",
+                hourOfDay = 10,
+                trackId = "2",
+                trackTitle = "Quiet Concrete",
+                artist = "Nils Frahm",
+                eventType = ListeningEventType.PLAY,
+                duringFocusSession = true
+            ),
+            ListeningEvent(
+                id = 5,
+                timestampMs = 1_700_000_420_000L,
+                dateKey = "2026-12-29",
+                hourOfDay = 10,
+                trackId = "2",
+                trackTitle = "Quiet Concrete",
+                artist = "Nils Frahm",
+                eventType = ListeningEventType.SKIP,
+                duringFocusSession = true
+            ),
+            // Song 3: played outside focus only -> not in focusNoSkipSongs
+            ListeningEvent(
+                id = 6,
+                timestampMs = 1_700_000_500_000L,
+                dateKey = "2026-12-29",
+                hourOfDay = 14,
+                trackId = "3",
+                trackTitle = "Dawn Horizon",
+                artist = "Tycho",
+                eventType = ListeningEventType.PLAY,
+                duringFocusSession = false
+            )
+        )
+
+        val focusSessions = listOf(
+            FocusSessionRecord(
+                id = 1,
+                startedAtMs = 1_700_000_000_000L,
+                endedAtMs = 1_700_001_500_000L,
+                dateKey = "2026-12-29",
+                presetName = "FOCUS_25_5",
+                plannedMinutes = 25,
+                actualSeconds = 1500,
+                completed = true
+            ),
+            FocusSessionRecord(
+                id = 2,
+                startedAtMs = 1_699_913_600_000L,
+                endedAtMs = 1_699_914_200_000L,
+                dateKey = "2026-12-28",
+                presetName = "CUSTOM",
+                plannedMinutes = 30,
+                actualSeconds = 600,
+                completed = false
+            )
+        )
+
+        val weekDays = listOf(
+            "2026-12-28" to "Mo",
+            "2026-12-29" to "Tu"
+        )
+
+        val summary = StatsEngine.computeSummary(
+            events = events,
+            focusSessions = focusSessions,
+            weekDays = weekDays,
+            dailyFocusSecondsFallback = mapOf("2026-12-28" to 900)
+        )
+
+        assertEquals(4, summary.totalPlays)
+        assertEquals(1, summary.totalSkips)
+        assertEquals(25.0f, summary.skipRatePercent, 0.01f)
+        assertEquals(240, summary.totalListeningSeconds)
+        assertEquals(21, summary.peakHour)
+        assertEquals(1, summary.completedFocusSessions)
+        assertEquals(2, summary.totalFocusSessions)
+        // 2026-12-28 uses max(600, 900)/60 = 15m; 2026-12-29 uses 1500/60 = 25m -> total 40m
+        assertEquals(40, summary.weeklyFocusMinutes)
+        assertEquals(listOf("1", "3", "2"), summary.topSongs.map { it.trackId })
+        assertEquals(listOf("1"), summary.focusNoSkipSongs.map { it.trackId })
+
+        val csv = StatsEngine.exportToCsv(summary, events, focusSessions)
+        assertTrue(csv.startsWith("section,label,artist_or_detail,plays,skips,skip_rate_pct"))
+        assertTrue(csv.contains("\"Midnight, \"\"Rain\"\" Mix\""))
+        assertTrue(csv.contains("FOCUS_NO_SKIP,"))
+        assertTrue(csv.contains("WEEKLY_FOCUS,"))
+        assertTrue(csv.contains("FOCUS_SESSION,"))
     }
 }

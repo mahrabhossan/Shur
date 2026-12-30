@@ -10,6 +10,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
@@ -34,6 +35,7 @@ import com.example.core.state.AudioFingerprintEngine
 import com.example.core.state.AudioMoodEngine
 import com.example.core.state.BreakAudioMode
 import com.example.core.state.FocusPlaylistOption
+import com.example.core.state.FocusSessionRecord
 import com.example.core.state.FocusTimerEngine
 import com.example.core.state.FocusTimerEvent
 import com.example.core.state.FocusTimerState
@@ -42,6 +44,9 @@ import com.example.core.state.IdentifyStatus
 import com.example.core.state.LibraryAnalysisProgress
 import com.example.core.state.LibraryLoadState
 import com.example.core.state.LibraryTab
+import com.example.core.state.ListeningEvent
+import com.example.core.state.ListeningEventType
+import com.example.core.state.MyStatsSummary
 import com.example.core.state.NoiseLevel
 import com.example.core.state.PlaybackState
 import com.example.core.state.PlayerEngine
@@ -49,6 +54,7 @@ import com.example.core.state.RecognitionTestEngine
 import com.example.core.state.RecognitionTestRunState
 import com.example.core.state.RecognitionTrial
 import com.example.core.state.RepeatMode
+import com.example.core.state.StatsEngine
 import com.example.core.state.TimerPhase
 import com.example.core.state.TimerPreset
 import com.example.core.state.TrackAudioFeatures
@@ -75,11 +81,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -212,6 +221,28 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     private val _onlineState = MutableStateFlow(OnlineUiState())
     val onlineState: StateFlow<OnlineUiState> = _onlineState.asStateFlow()
 
+    val myStatsSummary: StateFlow<MyStatsSummary> = combine(
+        analysisRepository.listeningEvents,
+        analysisRepository.focusSessions,
+        _focusTimerState
+    ) { events, sessions, timer ->
+        StatsEngine.computeSummary(
+            events = events,
+            focusSessions = sessions,
+            weekDays = buildWeekDayPairs(days = 7),
+            dailyFocusSecondsFallback = timer.dailyFocusSeconds
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = StatsEngine.computeSummary(
+            events = emptyList(),
+            focusSessions = emptyList(),
+            weekDays = buildWeekDayPairs(days = 7),
+            dailyFocusSecondsFallback = emptyMap()
+        )
+    )
+
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var mediaController: MediaController? = null
     private var identifyJob: Job? = null
@@ -222,12 +253,80 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     private var onlinePlayJob: Job? = null
     private var onlinePreloadJob: Job? = null
 
+    // Local offline stats tracking state (never sent over the network)
+    private var lastObservedMediaId: String? = null
+    private var playTransitionSeq: Long = 0L
+    private var lastLoggedPlayToken: String? = null
+    private var lastPollElapsedMs: Long = 0L
+    private var pendingListenMs: Long = 0L
+    private var pendingListenTrackId: String? = null
+    private var pendingListenDuringFocus: Boolean = false
+    private var outgoingTrackDurationMs: Long = 0L
+    private var outgoingTrackPositionMs: Long = 0L
+    private var activeFocusSessionStartMs: Long? = null
+    private var activeFocusSessionSeconds: Int = 0
+    private val statsWriteScope = CoroutineScope(Dispatchers.IO)
+
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
+            val controller = mediaController
+            if (isPlaying) {
+                val activeId = controller?.currentMediaItem?.mediaId ?: lastObservedMediaId
+                if (activeId != null) {
+                    lastObservedMediaId = activeId
+                    if (pendingListenTrackId != activeId) {
+                        flushPendingListenTime(force = true)
+                        pendingListenTrackId = activeId
+                        pendingListenDuringFocus = isFocusAudioActive()
+                    }
+                    recordPlayIfNeeded(activeId)
+                }
+                lastPollElapsedMs = SystemClock.elapsedRealtime()
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                if (lastPollElapsedMs > 0L && pendingListenTrackId != null) {
+                    pendingListenMs += (now - lastPollElapsedMs).coerceIn(0L, 1_500L)
+                }
+                flushPendingListenTime(force = true)
+                lastPollElapsedMs = 0L
+            }
             syncFromController()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            val controller = mediaController
+            val outgoingId = lastObservedMediaId
+            if (outgoingId != null) {
+                val now = SystemClock.elapsedRealtime()
+                if (lastPollElapsedMs > 0L && pendingListenTrackId == outgoingId) {
+                    pendingListenMs += (now - lastPollElapsedMs).coerceIn(0L, 1_500L)
+                }
+                flushPendingListenTime(force = true)
+
+                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK) {
+                    val trackFallbackDurMs = resolveTrackDurationSeconds(outgoingId) * 1000L
+                    val totalDurMs = outgoingTrackDurationMs.takeIf { it > 0L } ?: trackFallbackDurMs
+                    val nearEndThresholdMs = if (totalDurMs > 0L) (totalDurMs * 0.90).toLong() else Long.MAX_VALUE
+                    val skippedEarly = totalDurMs <= 0L || outgoingTrackPositionMs < nearEndThresholdMs
+                    if (skippedEarly) {
+                        recordSkipEvent(outgoingId, duringFocus = isFocusAudioActive())
+                    }
+                }
+            }
+
+            playTransitionSeq++
+            val newId = mediaItem?.mediaId
+            lastObservedMediaId = newId
+            outgoingTrackPositionMs = 0L
+            outgoingTrackDurationMs = 0L
+            pendingListenTrackId = newId
+            pendingListenMs = 0L
+            pendingListenDuringFocus = isFocusAudioActive()
+            lastPollElapsedMs = if (controller?.isPlaying == true) SystemClock.elapsedRealtime() else 0L
+
+            if (newId != null && controller?.isPlaying == true) {
+                recordPlayIfNeeded(newId)
+            }
             syncFromController()
         }
 
@@ -326,14 +425,43 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 delay(500L)
                 val controller = mediaController ?: continue
                 if (controller.isPlaying) {
-                    val posSec = (controller.currentPosition.coerceAtLeast(0L) / 1000L).toInt()
+                    val now = SystemClock.elapsedRealtime()
+                    val posMs = controller.currentPosition.coerceAtLeast(0L)
                     val durMs = controller.duration
+                    val posSec = (posMs / 1000L).toInt()
                     val durSec = if (durMs > 0L) (durMs / 1000L).toInt() else _playbackState.value.durationSeconds
                     _playbackState.value = _playbackState.value.copy(
                         positionSeconds = posSec,
                         durationSeconds = durSec,
                         isPlaying = true
                     )
+
+                    val activeId = controller.currentMediaItem?.mediaId ?: _playbackState.value.currentTrackId
+                    outgoingTrackPositionMs = posMs
+                    if (durMs > 0L) {
+                        outgoingTrackDurationMs = durMs
+                    }
+                    if (activeId != null) {
+                        if (pendingListenTrackId != activeId) {
+                            flushPendingListenTime(force = true)
+                            pendingListenTrackId = activeId
+                            pendingListenDuringFocus = isFocusAudioActive()
+                        } else {
+                            val deltaMs = if (lastPollElapsedMs > 0L) {
+                                (now - lastPollElapsedMs).coerceIn(0L, 1_500L)
+                            } else {
+                                500L
+                            }
+                            pendingListenMs += deltaMs
+                            pendingListenDuringFocus = pendingListenDuringFocus || isFocusAudioActive()
+                            if (pendingListenMs >= 5_000L) {
+                                flushPendingListenTime(force = false)
+                            }
+                        }
+                    }
+                    lastPollElapsedMs = now
+                } else {
+                    lastPollElapsedMs = 0L
                 }
             }
         }
@@ -364,6 +492,12 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 delay(1_000L)
                 val current = _focusTimerState.value
                 if (current.isRunning) {
+                    if (current.phase == TimerPhase.FOCUS) {
+                        if (activeFocusSessionStartMs == null) {
+                            activeFocusSessionStartMs = System.currentTimeMillis()
+                        }
+                        activeFocusSessionSeconds++
+                    }
                     val todayKey = FocusPreferencesRepository.todayDateKey()
                     val result = FocusTimerEngine.tickOneSecondWithEvent(current, todayKey)
                     _focusTimerState.value = result.state
@@ -371,7 +505,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                         persistDailyFocusHistory(result.state.dailyFocusSeconds)
                     }
                     when (result.event) {
-                        FocusTimerEvent.ENTERED_BREAK -> handleBreakAudio(result.state.breakAudioMode)
+                        FocusTimerEvent.ENTERED_BREAK -> {
+                            persistActiveFocusSessionIfNeeded(completed = true)
+                            handleBreakAudio(result.state.breakAudioMode)
+                        }
                         FocusTimerEvent.BREAK_FINISHED -> fadeVolumeTo(targetVolume = 1f, durationMs = 1_000L)
                         FocusTimerEvent.FOCUS_SECOND_LOGGED, null -> Unit
                     }
@@ -815,7 +952,13 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 _playbackErrors.tryEmit("Could not play this audio file")
             }
         } else {
-            _playbackState.value = PlayerEngine.next(_playbackState.value)
+            val outgoingId = _playbackState.value.currentTrackId
+            if (outgoingId != null) {
+                recordSkipEvent(outgoingId, duringFocus = isFocusAudioActive())
+            }
+            val nextState = PlayerEngine.next(_playbackState.value)
+            _playbackState.value = nextState
+            nextState.currentTrackId?.let { recordPlayEvent(it) }
         }
     }
 
@@ -830,7 +973,14 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 _playbackErrors.tryEmit("Could not play this audio file")
             }
         } else {
-            _playbackState.value = PlayerEngine.previous(_playbackState.value)
+            val prevId = _playbackState.value.currentTrackId
+            val prevPos = _playbackState.value.positionSeconds
+            val prevState = PlayerEngine.previous(_playbackState.value)
+            _playbackState.value = prevState
+            if (prevId != null && prevPos <= 4 && prevState.currentTrackId != prevId) {
+                recordSkipEvent(prevId, duringFocus = isFocusAudioActive())
+                prevState.currentTrackId?.let { recordPlayEvent(it) }
+            }
         }
     }
 
@@ -929,6 +1079,7 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     // Focus timer actions (delegated to pure Kotlin FocusTimerEngine + persisted locally)
     fun selectTimerPreset(preset: TimerPreset) {
+        persistActiveFocusSessionIfNeeded(completed = false)
         volumeFadeJob?.cancel()
         mediaController?.volume = 1f
         val updated = FocusTimerEngine.selectPreset(_focusTimerState.value, preset)
@@ -968,6 +1119,9 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     fun switchTimerPhase(targetPhase: TimerPhase) {
         val current = _focusTimerState.value
+        if (current.phase == TimerPhase.FOCUS && targetPhase == TimerPhase.BREAK) {
+            persistActiveFocusSessionIfNeeded(completed = false)
+        }
         val keepRunning = current.isRunning
         val updated = FocusTimerEngine.switchPhase(current, targetPhase, keepRunning = keepRunning)
         _focusTimerState.value = updated
@@ -976,6 +1130,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
                 persistDailyFocusHistory(updated.dailyFocusSeconds)
                 handleBreakAudio(updated.breakAudioMode)
             } else {
+                if (activeFocusSessionStartMs == null) {
+                    activeFocusSessionStartMs = System.currentTimeMillis()
+                    activeFocusSessionSeconds = 0
+                }
                 startOrResumeFocusPlaylist()
             }
         } else {
@@ -991,6 +1149,10 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
         if (updated.isRunning) {
             if (updated.phase == TimerPhase.FOCUS) {
+                if (activeFocusSessionStartMs == null) {
+                    activeFocusSessionStartMs = System.currentTimeMillis()
+                    activeFocusSessionSeconds = 0
+                }
                 startOrResumeFocusPlaylist()
             } else {
                 handleBreakAudio(updated.breakAudioMode)
@@ -1006,6 +1168,7 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetTimer() {
+        persistActiveFocusSessionIfNeeded(completed = false)
         volumeFadeJob?.cancel()
         mediaController?.volume = 1f
         val current = _focusTimerState.value
@@ -1023,6 +1186,185 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
 
     fun recentFocusDayEntries(): List<Triple<String, String, Int>> =
         FocusPreferencesRepository.recentDayEntries(_focusTimerState.value.dailyFocusSeconds, days = 7)
+
+    // Offline My Stats helpers & CSV export
+    private fun isFocusAudioActive(): Boolean {
+        val focus = _focusTimerState.value
+        return focus.isRunning && focus.phase == TimerPhase.FOCUS
+    }
+
+    private fun resolveTrackInfo(trackId: String): Pair<String, String> {
+        val state = _playbackState.value
+        val localOrOnline = state.library.firstOrNull { it.id == trackId }
+            ?: state.onlineTracksById[trackId]
+        if (localOrOnline != null) {
+            return localOrOnline.title.ifBlank { "Untitled track" } to
+                localOrOnline.artist.ifBlank { "Unknown artist" }
+        }
+        val mediaItem = mediaController?.currentMediaItem?.takeIf { it.mediaId == trackId }
+        val metaTitle = mediaItem?.mediaMetadata?.title?.toString().orEmpty()
+        val metaArtist = mediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+        return metaTitle.ifBlank { "Untitled track" } to metaArtist.ifBlank { "Unknown artist" }
+    }
+
+    private fun resolveTrackDurationSeconds(trackId: String): Int {
+        val state = _playbackState.value
+        val track = state.library.firstOrNull { it.id == trackId }
+            ?: state.onlineTracksById[trackId]
+        return track?.durationSeconds ?: 0
+    }
+
+    private fun recordPlayIfNeeded(trackId: String) {
+        val token = "$trackId@$playTransitionSeq"
+        if (lastLoggedPlayToken == token) return
+        lastLoggedPlayToken = token
+        recordPlayEvent(trackId)
+    }
+
+    private fun recordPlayEvent(trackId: String) {
+        val (title, artist) = resolveTrackInfo(trackId)
+        val nowMs = System.currentTimeMillis()
+        val dateKey = FocusPreferencesRepository.todayDateKey()
+        val hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val duringFocus = isFocusAudioActive()
+        statsWriteScope.launch {
+            analysisRepository.recordListeningEvent(
+                ListeningEvent(
+                    timestampMs = nowMs,
+                    dateKey = dateKey,
+                    hourOfDay = hourOfDay,
+                    trackId = trackId,
+                    trackTitle = title,
+                    artist = artist,
+                    eventType = ListeningEventType.PLAY,
+                    listenedSeconds = 0,
+                    duringFocusSession = duringFocus
+                )
+            )
+        }
+    }
+
+    private fun recordSkipEvent(trackId: String, duringFocus: Boolean) {
+        val (title, artist) = resolveTrackInfo(trackId)
+        val nowMs = System.currentTimeMillis()
+        val dateKey = FocusPreferencesRepository.todayDateKey()
+        val hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        statsWriteScope.launch {
+            analysisRepository.recordListeningEvent(
+                ListeningEvent(
+                    timestampMs = nowMs,
+                    dateKey = dateKey,
+                    hourOfDay = hourOfDay,
+                    trackId = trackId,
+                    trackTitle = title,
+                    artist = artist,
+                    eventType = ListeningEventType.SKIP,
+                    listenedSeconds = 0,
+                    duringFocusSession = duringFocus
+                )
+            )
+        }
+    }
+
+    private fun flushPendingListenTime(force: Boolean) {
+        val trackId = pendingListenTrackId ?: return
+        val wholeSeconds = (pendingListenMs / 1000L).toInt()
+        val minSeconds = if (force) 1 else 5
+        if (wholeSeconds < minSeconds) return
+
+        pendingListenMs -= wholeSeconds * 1000L
+        val duringFocus = pendingListenDuringFocus || isFocusAudioActive()
+        if (force) {
+            pendingListenDuringFocus = isFocusAudioActive()
+        }
+        val (title, artist) = resolveTrackInfo(trackId)
+        val nowMs = System.currentTimeMillis()
+        val dateKey = FocusPreferencesRepository.todayDateKey()
+        val hourOfDay = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        statsWriteScope.launch {
+            analysisRepository.recordListeningEvent(
+                ListeningEvent(
+                    timestampMs = nowMs,
+                    dateKey = dateKey,
+                    hourOfDay = hourOfDay,
+                    trackId = trackId,
+                    trackTitle = title,
+                    artist = artist,
+                    eventType = ListeningEventType.LISTEN,
+                    listenedSeconds = wholeSeconds,
+                    duringFocusSession = duringFocus
+                )
+            )
+        }
+    }
+
+    private fun persistActiveFocusSessionIfNeeded(completed: Boolean) {
+        val seconds = activeFocusSessionSeconds
+        val startMs = activeFocusSessionStartMs
+        activeFocusSessionStartMs = null
+        activeFocusSessionSeconds = 0
+        if (startMs == null || (!completed && seconds < 10)) return
+
+        val state = _focusTimerState.value
+        val nowMs = System.currentTimeMillis()
+        val dateKey = FocusPreferencesRepository.todayDateKey()
+        statsWriteScope.launch {
+            analysisRepository.recordFocusSession(
+                FocusSessionRecord(
+                    startedAtMs = startMs,
+                    endedAtMs = nowMs,
+                    dateKey = dateKey,
+                    presetName = state.selectedPreset.name,
+                    plannedMinutes = state.activeFocusMinutes,
+                    actualSeconds = seconds.coerceAtLeast(1),
+                    completed = completed
+                )
+            )
+        }
+    }
+
+    fun clearMyStats() {
+        viewModelScope.launch(Dispatchers.IO) {
+            analysisRepository.clearListeningStats()
+        }
+    }
+
+    suspend fun exportMyStatsCsv(destinationUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val events = analysisRepository.listeningEvents.first()
+            val sessions = analysisRepository.focusSessions.first()
+            val summary = StatsEngine.computeSummary(
+                events = events,
+                focusSessions = sessions,
+                weekDays = buildWeekDayPairs(days = 7),
+                dailyFocusSecondsFallback = _focusTimerState.value.dailyFocusSeconds
+            )
+            val csv = StatsEngine.exportToCsv(summary, events, sessions)
+            val stream = getApplication<Application>().contentResolver.openOutputStream(destinationUri)
+                ?: return@withContext false
+            stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(csv)
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun buildWeekDayPairs(days: Int = 7): List<Pair<String, String>> {
+        val keyFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val labelFormat = SimpleDateFormat("EEE", Locale.getDefault())
+        val cal = Calendar.getInstance()
+        cal.add(Calendar.DAY_OF_YEAR, -(days - 1))
+        return buildList {
+            repeat(days) {
+                val key = keyFormat.format(cal.time)
+                val label = labelFormat.format(cal.time).take(2)
+                add(key to label)
+                cal.add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+    }
 
     // Theme actions (saved locally via DataStore)
     fun selectTheme(themeId: ShurThemeId) {
@@ -1697,6 +2039,8 @@ class ShurViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        flushPendingListenTime(force = true)
+        persistActiveFocusSessionIfNeeded(completed = false)
         analysisJob?.cancel()
         volumeFadeJob?.cancel()
         identifyJob?.cancel()
