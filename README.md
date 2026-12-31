@@ -1,8 +1,9 @@
-Shur
+# Shur
 
 An Android music player for students. It plays the music on your phone offline, helps you focus while studying, and lets you change how it looks.
 
-Screenshots
+## Screenshots
+
 <table align="center">
   <tr>
     <th>Library</th>
@@ -16,52 +17,55 @@ Screenshots
   </tr>
 </table>
 
-Features
+## Features
 
-Offline
+**Offline**
+- Plays local songs with background playback and notification controls
+- Sorting, favorites and playlists
+- Focus mode with a study timer and calm queue
+- “Play similar” based on tempo and energy
+- Song identification for tracks already in your library
+- Listening and study stats
+- Playback speed and sleep timer
 
-Plays local songs with background playback and notification controls
-Sorting, favorites and playlists
-Focus mode with a study timer and calm queue
-“Play similar” based on tempo and energy
-Song identification for tracks already in your library
-Listening and study stats
-Playback speed and sleep timer
+**Online**
+- Search and stream audio from YouTube (for personal learning)
+- Synced lyrics from [LRCLIB](https://lrclib.net), when available
 
-Online
+**Themes**
+- Dot Matrix, Bold Poster, Retro Vinyl and Warm Paper, each with color presets
+- Create a theme from a text description with Gemini
 
-Search and stream audio from YouTube (for personal learning)
-Synced lyrics from LRCLIB, when available
+## How song identification works
 
-Themes
-
-Dot Matrix, Bold Poster, Retro Vinyl and Warm Paper, each with color presets
-Create a theme from a text description with Gemini
-How song identification works
-The audio is turned into a spectrogram using FFT.
-Only the strongest peaks are kept.
-Pairs of peaks become hashes.
-A song matches when many hashes agree on the same time offset.
+1. The audio is turned into a spectrogram using FFT.
+2. Only the strongest peaks are kept.
+3. Pairs of peaks become hashes.
+4. A song matches when many hashes agree on the same time offset.
 
 It only recognizes songs that are on your phone.
 
-Built with
+## Built with
 
 Kotlin, Jetpack Compose, Media3, NewPipe Extractor, LRCLIB and Firebase AI Logic. The designs were made with Google Stitch, and the app was built with help from Google AI Studio.
 
-Build it yourself
-Clone this repository and open it in Android Studio.
-Use JDK 17.
-For AI themes, add your own Firebase project and google-services.json.
-Run the app on an Android phone.
-Disclaimer
+## Build it yourself
+
+1. Clone this repository and open it in Android Studio.
+2. Use JDK 17.
+3. Copy your `~/.android/debug.keystore` into the project root (it is not included in the repo).
+4. For AI themes, add your own Firebase project and `google-services.json`.
+5. Run the app on an Android phone.
+
+## Disclaimer
 
 This is a student project made for learning. It is not affiliated with or endorsed by YouTube or Google. Online streaming may stop working at any time, and you are responsible for following the terms of the services you use.
 
-License
+## License
 
-Released under the GPL-3.0 license. See LICENSE.
+Released under the GPL-3.0 license. See [LICENSE](LICENSE).
 
-Credits
-NewPipe Extractor (GPL-3.0)
-LRCLIB
+## Credits
+
+- [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0)
+- [LRCLIB](https://lrclib.net)
