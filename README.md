@@ -3,11 +3,18 @@ Shur
 An Android music player for students. It plays the music on your phone offline, helps you focus while studying, and lets you change how it looks.
 
 Screenshots
-<img width="1080" height="2309" alt="image" src="https://github.com/user-attachments/assets/656ed990-bd33-41d4-a1f0-c49bed466b70" />
-
-<img width="1080" height="2303" alt="image" src="https://github.com/user-attachments/assets/56b6b0fe-54b1-4233-a569-16a2d029b700" />
-
-<img width="1080" height="2303" alt="image" src="https://github.com/user-attachments/assets/2bd069b2-23af-446f-9714-1635144a5543" />
+<table align="center">
+  <tr>
+    <th>Library</th>
+    <th>Now Playing</th>
+    <th>Themes</th>
+  </tr>
+  <tr>
+    <td valign="top"><img src="https://github.com/user-attachments/assets/656ed990-bd33-41d4-a1f0-c49bed466b70" width="240" alt="Library"></td>
+    <td valign="top"><img src="https://github.com/user-attachments/assets/2974f1c7-da81-4be4-bd13-0f6907124331" width="240" alt="Now Playing"></td>
+    <td valign="top"><img src="https://github.com/user-attachments/assets/2bd069b2-23af-446f-9714-1635144a5543" width="240" alt="Themes"></td>
+  </tr>
+</table>
 
 Features
 
